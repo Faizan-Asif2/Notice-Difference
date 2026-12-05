@@ -233,6 +233,25 @@ function freeWindows(array $busy, $dayStart, $dayEnd, $minMinutes) {
     return $free;
 }
 
+// Courses a student is enrolled in, with section, semester, instructor, and upcoming lecture count.
+function studentCourses(PDO $db, $studentId, $utcNow) {
+    $st = $db->prepare(
+        "SELECT c.code, c.name, m.name AS semester, s.name AS section, u.full_name AS instructor,
+                (SELECT COUNT(*) FROM lectures l
+                  WHERE l.course_id = c.id AND l.section_id = en.section_id
+                    AND l.status = 'scheduled' AND l.original_start_at > ?) AS upcoming_lectures
+         FROM enrollments en
+         JOIN courses c ON c.id = en.course_id
+         JOIN semesters m ON m.id = c.semester_id
+         JOIN sections s ON s.id = en.section_id
+         JOIN users u ON u.id = c.instructor_id
+         WHERE en.student_id = ?
+         ORDER BY m.start_date DESC, c.code"
+    );
+    $st->execute([$utcNow, (int)$studentId]);
+    return $st->fetchAll();
+}
+
 // Bus impact for the students enrolled in one course section. Pass the proposed start and end (H:i)
 // to see who would clash with their morning or return bus. Bus times are entered by the students.
 function busImpact(PDO $db, $courseId, $sectionId, $start = null, $end = null) {

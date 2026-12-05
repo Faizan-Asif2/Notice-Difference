@@ -100,6 +100,8 @@ foreach ($byDay as &$list) {
 }
 unset($list);
 
+$enrolledCourses = studentCourses($db, $uid, gmdate('Y-m-d H:i:s'));
+
 $pageTitle = 'My timetable';
 require __DIR__ . '/../includes/header.php';
 ?>
@@ -149,4 +151,29 @@ require __DIR__ . '/../includes/header.php';
     <?php endforeach; ?>
   </section>
 <?php endfor; ?>
+
+<section class="card mt">
+  <h2>Enrolled courses</h2>
+  <?php if (!$enrolledCourses): ?>
+    <div class="empty">You are not enrolled in any courses yet.</div>
+  <?php else: ?>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Code</th><th>Course</th><th>Section</th><th>Semester</th><th>Instructor</th><th>Upcoming lectures</th></tr></thead>
+        <tbody>
+          <?php foreach ($enrolledCourses as $c): ?>
+            <tr>
+              <td><?= e($c['code']) ?></td>
+              <td><?= e($c['name']) ?></td>
+              <td><?= e($c['section']) ?></td>
+              <td><?= e($c['semester']) ?></td>
+              <td><?= e($c['instructor']) ?></td>
+              <td><span class="badge <?= (int)$c['upcoming_lectures'] > 0 ? 'ok' : 'neutral' ?>"><?= (int)$c['upcoming_lectures'] ?></span></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
+</section>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

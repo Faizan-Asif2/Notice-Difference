@@ -24,6 +24,7 @@ function slotText($date, $start, $end, $room, $mode) {
 }
 
 $todayLectures = [];
+$enrolledCourses = [];
 $notices  = [];
 $activity = [];
 $unread = 0;
@@ -84,6 +85,8 @@ if ($role === 'student') {
     $stmt = $db->prepare('SELECT message, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 5');
     $stmt->execute([$uid]);
     $activity = $stmt->fetchAll();
+
+    $enrolledCourses = studentCourses($db, $uid, gmdate('Y-m-d H:i:s'));
 }
 
 $pageTitle = 'Dashboard';
@@ -170,6 +173,26 @@ require __DIR__ . '/includes/header.php';
                   <div class="meta"><?= e($l['instructor']) ?>, <?= e(placeText($l['original_room'], $l['original_mode'])) ?></div>
                 </div>
                 <span class="badge <?= e($st[1]) ?>"><?= e($st[0]) ?></span>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+        <?php endif; ?>
+      </section>
+
+      <section class="card" aria-labelledby="h-courses">
+        <h2 id="h-courses">My enrolled courses</h2>
+        <?php if (!$enrolledCourses): ?>
+          <div class="empty">You are not enrolled in any courses yet.</div>
+        <?php else: ?>
+          <ul class="slots">
+            <?php foreach ($enrolledCourses as $c): ?>
+              <li class="slot">
+                <div class="slot-time"><?= e($c['code']) ?><span>Section <?= e($c['section']) ?></span></div>
+                <div>
+                  <div class="slot-title"><?= e($c['name']) ?></div>
+                  <div class="meta"><?= e($c['instructor']) ?> &middot; <?= e($c['semester']) ?></div>
+                </div>
+                <span class="badge <?= (int)$c['upcoming_lectures'] > 0 ? 'ok' : 'neutral' ?>"><?= (int)$c['upcoming_lectures'] ?> upcoming</span>
               </li>
             <?php endforeach; ?>
           </ul>
