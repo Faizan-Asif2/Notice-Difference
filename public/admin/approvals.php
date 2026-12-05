@@ -199,6 +199,7 @@ $reviewed = $db->query(
 )->fetchAll();
 $flash  = takeFlash();
 $nowUtc = new DateTime('now', $utc);
+$focusReq = (int)($_GET['req'] ?? 0);
 
 $pageTitle = 'Change approvals';
 require __DIR__ . '/../includes/header.php';
@@ -246,7 +247,7 @@ require __DIR__ . '/../includes/header.php';
     );
     $viewDate = $slot ? $slot[0] : $p['original_date'];
   ?>
-    <article class="notice<?= $instrLate ? ' late' : '' ?>">
+    <article id="req-<?= (int)$p['id'] ?>" class="notice<?= $instrLate ? ' late' : '' ?><?= $focusReq === (int)$p['id'] ? ' focus' : '' ?>">
       <div class="notice-head">
         <div>
           <h3><span class="code"><?= e($p['code']) ?></span><?= e($p['name']) ?> (section <?= e($p['section']) ?>)</h3>

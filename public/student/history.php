@@ -35,6 +35,7 @@ $st = $db->prepare(
 );
 $st->execute([$uid, $uid]);
 $changes = $st->fetchAll();
+$focusReq = (int)($_GET['req'] ?? 0);
 
 $pageTitle = 'Change history';
 require __DIR__ . '/../includes/header.php';
@@ -45,7 +46,7 @@ require __DIR__ . '/../includes/header.php';
 </div>
 
 <?php if (!$changes): ?>
-  <section class="card mt"><div class="empty">No approved changes yet.</div></section>
+  <section id="req-<?= (int)$c['id'] ?>" class="card mt<?= $focusReq === (int)$c['id'] ? ' focus' : '' ?>"><div class="empty">No approved changes yet.</div></section>
 <?php endif; ?>
 
 <?php foreach ($changes as $c):
@@ -60,7 +61,7 @@ require __DIR__ . '/../includes/header.php';
       $c['proposed_mode']  ?: $c['original_mode']
   );
 ?>
-  <section class="card mt">
+  <section id="req-<?= (int)$c['id'] ?>" class="card mt<?= $focusReq === (int)$c['id'] ? ' focus' : '' ?>">
     <div class="notice-head">
       <div>
         <h2><span class="code"><?= e($c['code']) ?></span><?= e($c['name']) ?></h2>

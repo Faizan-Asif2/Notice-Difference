@@ -914,3 +914,9 @@ td .meta { margin-top: 2px; font-size: .8rem; }
 .row2 { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
 .row2 > div { min-width: 0; }
 input[type=date], input[type=time] { min-width: 0; max-width: 100%; }
+
+/* Clickable notification cards and highlighted target requests */
+.notice-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.notice-clickable { cursor: pointer; }
+.notice.focus, .card.focus { outline: 2px solid var(--green); outline-offset: 2px; }
+.table tr.focus td { background: #ECFDF5; }

@@ -18,6 +18,7 @@ $f = $_GET['f'] ?? 'all';
 if (!isset($filters[$f])) {
     $f = 'all';
 }
+$focusReq = (int)($_GET['req'] ?? 0);
 
 $types = [
     'cancellation' => 'Cancellation', 'reschedule' => 'Reschedule', 'time_change' => 'Time change',
@@ -65,7 +66,7 @@ require __DIR__ . '/../includes/header.php';
         <thead><tr><th>Lecture</th><th>Change</th><th>Status</th><th>Notice</th><th>Submitted</th><th>Decision</th></tr></thead>
         <tbody>
           <?php foreach ($rows as $r): ?>
-            <tr>
+            <tr id="req-<?= (int)$r['id'] ?>"<?= $focusReq === (int)$r['id'] ? ' class="focus"' : '' ?>>
               <td><?= e($r['code'] . ', ' . fmtDate($r['original_date']) . ' ' . fmtTime($r['original_start'])) ?>
                 <div class="meta"><?= e($r['reason']) ?></div></td>
               <td><?= e($types[$r['change_type']] ?? 'Change') ?></td>

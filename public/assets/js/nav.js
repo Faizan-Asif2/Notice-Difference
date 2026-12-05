@@ -53,4 +53,13 @@ document.addEventListener('DOMContentLoaded', function () {
       if (e.key === 'Escape') closeDrawer();
     });
   }
+
+  // Clicking a notification card opens its linked request (ignoring buttons/links inside it).
+  document.querySelectorAll('[data-open-form]').forEach(function (card) {
+    card.addEventListener('click', function (e) {
+      if (e.target.closest('button, a, form, input, select, textarea')) return;
+      var form = document.getElementById(card.getAttribute('data-open-form'));
+      if (form) form.submit();
+    });
+  });
 });

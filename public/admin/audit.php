@@ -18,6 +18,7 @@ $f = $_GET['f'] ?? 'all';
 if (!isset($filters[$f])) {
     $f = 'all';
 }
+$focusReq = (int)($_GET['req'] ?? 0);
 
 $types = [
     'cancellation' => 'Cancellation', 'reschedule' => 'Reschedule', 'time_change' => 'Time change',
@@ -101,7 +102,7 @@ require __DIR__ . '/../includes/header.php';
           <?php foreach ($rows as $r):
             $hours = (int)floor(noticeHours($r['submitted_at'], $r['original_start_at']));
           ?>
-            <tr>
+            <tr id="req-<?= (int)$r['id'] ?>"<?= $focusReq === (int)$r['id'] ? ' class="focus"' : '' ?>>
               <td><?= (int)$r['id'] ?></td>
               <td><?= e($r['code'] . ', ' . fmtDate($r['original_date']) . ' ' . fmtTime($r['original_start'])) ?></td>
               <td><?= e($types[$r['change_type']] ?? 'Change') ?></td>
@@ -147,7 +148,7 @@ require __DIR__ . '/../includes/header.php';
         <thead><tr><th>When</th><th>Lecture</th><th>Action</th><th>By</th><th>Details</th></tr></thead>
         <tbody>
           <?php foreach ($log as $h): ?>
-            <tr>
+            <tr id="req-<?= (int)$r['id'] ?>"<?= $focusReq === (int)$r['id'] ? ' class="focus"' : '' ?>>
               <td><?= e(toLocalTime($h['created_at'], 'D j M, g:i A')) ?></td>
               <td><?= e($h['code']) ?></td>
               <td><span class="badge neutral"><?= e(ucfirst($h['action'])) ?></span></td>

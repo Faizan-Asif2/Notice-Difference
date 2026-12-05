@@ -17,6 +17,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'read_all') {
         $db->prepare('UPDATE notifications SET is_read = 1, read_at = ? WHERE user_id = ? AND is_read = 0')
            ->execute([$now, $uid]);
+    } elseif (($_POST['action'] ?? '') === 'open') {
+        $nid = (int)($_POST['id'] ?? 0);
+        $st = $db->prepare(
+            'SELECT n.change_request_id, cr.status
+             FROM notifications n
+             JOIN change_requests cr ON cr.id = n.change_request_id
+             WHERE n.id = ? AND n.user_id = ?'
+        );
+        $st->execute([$nid, $uid]);
+        $row = $st->fetch();
+        if ($row) {
+            $db->prepare('UPDATE notifications SET is_read = 1, read_at = ? WHERE id = ? AND user_id = ? AND is_read = 0')
+               ->execute([$now, $nid, $uid]);
+            $reqId = (int)$row['change_request_id'];
+            $dest = $row['status'] === 'pending'
+                ? BASE_URL . '/admin/approvals.php?req=' . $reqId . '#req-' . $reqId
+                : BASE_URL . '/admin/audit.php?req=' . $reqId . '#req-' . $reqId;
+            header('Location: ' . $dest);
+            exit;
+        }
     }
     $back = (($_POST['filter'] ?? '') === 'unread') ? '?filter=unread' : '';
     header('Location: ' . $_SERVER['SCRIPT_NAME'] . $back);
@@ -70,7 +90,7 @@ require __DIR__ . '/../includes/header.php';
   <?php endif; ?>
 
   <?php foreach ($items as $n): ?>
-    <article class="notice<?= $n['is_read'] ? '' : ' unread' ?>">
+    <article class="notice notice-clickable<?= $n['is_read'] ? '' : ' unread' ?>" data-open-form="open-<?= (int)$n['id'] ?>">
       <div class="notice-head">
         <div class="badges">
           <?php if (!$n['is_read']): ?><span class="badge ok">New</span><?php endif; ?>
@@ -79,15 +99,23 @@ require __DIR__ . '/../includes/header.php';
         <span class="meta"><?= e(toLocalTime($n['created_at'], 'D j M, g:i A')) ?></span>
       </div>
       <p class="reason"><?= e($n['message']) ?></p>
-      <?php if (!$n['is_read']): ?>
-        <form method="post">
+      <div class="notice-actions">
+        <form method="post" id="open-<?= (int)$n['id'] ?>">
           <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
-          <input type="hidden" name="action" value="read_one">
+          <input type="hidden" name="action" value="open">
           <input type="hidden" name="id" value="<?= (int)$n['id'] ?>">
-          <input type="hidden" name="filter" value="<?= e($filter) ?>">
-          <button type="submit" class="btn btn-outline">Mark as read</button>
+          <button type="submit" class="btn btn-outline">Open request</button>
         </form>
-      <?php endif; ?>
+        <?php if (!$n['is_read']): ?>
+          <form method="post">
+            <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
+            <input type="hidden" name="action" value="read_one">
+            <input type="hidden" name="id" value="<?= (int)$n['id'] ?>">
+            <input type="hidden" name="filter" value="<?= e($filter) ?>">
+            <button type="submit" class="btn btn-outline">Mark as read</button>
+          </form>
+        <?php endif; ?>
+      </div>
     </article>
   <?php endforeach; ?>
 </section>
