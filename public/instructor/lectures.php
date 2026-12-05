@@ -78,7 +78,7 @@ require __DIR__ . '/../includes/header.php';
               <td><?= e(fmtTime($l['original_start']) . ' to ' . fmtTime($l['original_end'])) ?></td>
               <td><?= e($l['code']) ?></td>
               <td><?= e($l['section']) ?></td>
-              <td><?= e($l['original_room'] . ($l['original_mode'] === 'online' ? ' (online)' : '')) ?></td>
+              <td><?= e(placeText($l['original_room'], $l['original_mode'])) ?></td>
               <td><span class="badge <?= e($statusClass[$l['status']] ?? 'neutral') ?>"><?= e(ucfirst($l['status'])) ?></span></td>
               <td><?= $l['last_request'] ? '<span class="badge ' . e($reqClass[$l['last_request']] ?? 'neutral') . '">' . e(ucfirst($l['last_request'])) . '</span>' : '<span class="meta">None</span>' ?></td>
             </tr>

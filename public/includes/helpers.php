@@ -99,12 +99,24 @@ function localToUtc($date, $time) {
 }
 
 
+// Display text for where a lecture is held (online lectures never show a room).
+function placeText($room, $mode) {
+    return $mode === 'online' ? 'Online' : (string)$room;
+}
+
 // Where each lecture really is: its original slot, or the slot an APPROVED reschedule or time change
 // moved it to. Cancelled lectures are left out. Dates are Y-m-d and times are H:i.
 function effectiveSlots(PDO $db, $from, $to, $sectionId = null) {
-    $sql = "SELECT l.id AS lecture_id, l.section_id, l.original_date, l.original_start, l.original_end, l.original_room,
+    $sql = "SELECT l.id AS lecture_id, l.section_id, l.original_date, l.original_start, l.original_end,
+                   l.original_room, l.original_mode,
                    c.code, c.name, u.full_name AS instructor, s.name AS section,
-                   cr.change_type, cr.proposed_date, cr.proposed_start, cr.proposed_end, cr.proposed_room
+                   cr.change_type, cr.proposed_date, cr.proposed_start, cr.proposed_end,
+                   COALESCE((SELECT x.proposed_room FROM change_requests x
+                             WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_room IS NOT NULL
+                             ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_room) AS eff_room,
+                   COALESCE((SELECT x.proposed_mode FROM change_requests x
+                             WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                             ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS eff_mode
             FROM lectures l
             JOIN courses c ON c.id = l.course_id
             JOIN sections s ON s.id = l.section_id
@@ -135,7 +147,8 @@ function effectiveSlots(PDO $db, $from, $to, $sectionId = null) {
             'lecture_id' => (int)$r['lecture_id'], 'section_id' => (int)$r['section_id'], 'section' => $r['section'],
             'code' => $r['code'], 'name' => $r['name'], 'instructor' => $r['instructor'],
             'date' => $date, 'start' => substr($start, 0, 5), 'end' => substr($end, 0, 5),
-            'room' => ($r['change_type'] === 'room_change' && $r['proposed_room']) ? $r['proposed_room'] : $r['original_room'],
+            'room' => $r['eff_room'],
+            'mode' => $r['eff_mode'],
             'changed' => $r['change_type'] !== null && $r['change_type'] !== 'cancellation',
         ];
     }

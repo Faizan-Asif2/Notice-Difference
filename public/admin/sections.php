@@ -163,7 +163,7 @@ require __DIR__ . '/../includes/header.php';
         <div class="notice-head">
           <div>
             <h3><span class="code"><?= e($en['code']) ?></span><?= e($en['name']) ?></h3>
-            <p class="meta"><?= e($en['instructor']) ?>, <?= e($en['room']) ?></p>
+            <p class="meta"><?= e($en['instructor']) ?>, <?= e(placeText($en['room'], $en['mode'])) ?></p>
           </div>
           <div class="badges">
             <span class="badge neutral"><?= e(fmtTime($en['start']) . ' to ' . fmtTime($en['end'])) ?></span>

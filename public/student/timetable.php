@@ -26,8 +26,7 @@ $typeLabels = [
 ];
 
 function slotText($date, $start, $end, $room, $mode) {
-    return fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . $room
-         . ($mode === 'online' ? ' (online)' : '');
+    return fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . placeText($room, $mode);
 }
 
 // Lectures of this student's courses and sections, with the latest APPROVED change (if any).
@@ -61,8 +60,7 @@ foreach ($rows as $r) {
     $type = $r['change_type'];
     if (!$type) {
         $entries[] = $base + ['date' => $r['original_date'], 'sort' => $r['original_start'],
-                              'plain' => fmtTime($r['original_start']) . ' to ' . fmtTime($r['original_end']) . ', ' . $r['original_room']
-                                       . ($r['original_mode'] === 'online' ? ' (online)' : '')];
+                              'plain' => fmtTime($r['original_start']) . ' to ' . fmtTime($r['original_end']) . ', ' . placeText($r['original_room'], $r['original_mode'])];
         continue;
     }
     $label = $typeLabels[$type] ?? 'Changed';

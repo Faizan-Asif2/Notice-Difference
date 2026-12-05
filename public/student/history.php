@@ -13,8 +13,7 @@ $types = [
 ];
 
 function slotLine($date, $start, $end, $room, $mode) {
-    return fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . $room
-         . ($mode === 'online' ? ' (online)' : '');
+    return fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . placeText($room, $mode);
 }
 
 // Only changes that were APPROVED, and only for courses this student is enrolled in.

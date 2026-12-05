@@ -42,7 +42,7 @@ foreach ($st->fetchAll() as $row) {
 
 // The next scheduled lecture of each course.
 $next = $db->prepare(
-    "SELECT original_date, original_start, original_room
+    "SELECT original_date, original_start, original_room, original_mode
      FROM lectures
      WHERE course_id = ? AND instructor_id = ? AND status = 'scheduled' AND original_start_at > ?
      ORDER BY original_start_at LIMIT 1"
@@ -80,7 +80,7 @@ require __DIR__ . '/../includes/header.php';
         <p class="mt"><strong><?= (int)$c['upcoming'] ?></strong> upcoming scheduled lecture(s)</p>
         <p class="meta">
           <?php if ($n): ?>
-            Next: <?= e(fmtDate($n['original_date']) . ', ' . fmtTime($n['original_start']) . ', ' . $n['original_room']) ?>
+            Next: <?= e(fmtDate($n['original_date']) . ', ' . fmtTime($n['original_start']) . ', ' . placeText($n['original_room'], $n['original_mode'])) ?>
           <?php else: ?>
             No upcoming lecture is scheduled.
           <?php endif; ?>

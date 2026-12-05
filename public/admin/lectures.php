@@ -21,8 +21,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!isValidTime($start) || !isValidTime($end) || $end <= $start) {
         $errors[] = 'Enter valid times. The end must be after the start.';
     }
-    if ($room === '' || strlen($room) > 50) $errors[] = 'Enter a room (up to 50 characters).';
-    if (!in_array($mode, ['on_campus', 'online'], true)) $errors[] = 'Choose a mode.';
+    if (!in_array($mode, ['on_campus', 'online'], true)) {
+        $errors[] = 'Choose a mode.';
+    } elseif ($mode === 'online') {
+        $room = 'Online';
+    } elseif ($room === '' || strlen($room) > 50) {
+        $errors[] = 'Enter a room (up to 50 characters).';
+    }
 
     $info = null;
     $lateAdd = false;
@@ -150,11 +155,11 @@ require __DIR__ . '/../includes/header.php';
       <div><label for="l_end">Ends</label><input type="time" id="l_end" name="end_time" required></div>
     </div>
     <div class="row2">
-      <div><label for="l_room">Room</label><input type="text" id="l_room" name="room" placeholder="Room 12" required></div>
       <div>
         <label for="l_mode">Mode</label>
         <select id="l_mode" name="mode"><option value="on_campus">On campus</option><option value="online">Online</option></select>
       </div>
+      <div id="l_room_wrap"><label for="l_room">Room</label><input type="text" id="l_room" name="room" placeholder="Room 12" required></div>
     </div>
         <label style="display:flex;gap:10px;align-items:center;font-weight:500">
       <input type="checkbox" name="late_ok" value="1"> This is a late addition (starts in under 24 hours)
@@ -178,7 +183,7 @@ require __DIR__ . '/../includes/header.php';
               <td><?= e(fmtTime($l['original_start']) . ' to ' . fmtTime($l['original_end'])) ?></td>
               <td><?= e($l['code'] . ' ' . $l['name']) ?></td>
               <td><?= e($l['section']) ?></td>
-              <td><?= e($l['original_room'] . ($l['original_mode'] === 'online' ? ' (online)' : '')) ?></td>
+              <td><?= e(placeText($l['original_room'], $l['original_mode'])) ?></td>
               <td><span class="badge neutral"><?= e(ucfirst($l['status'])) ?></span></td>
             </tr>
           <?php endforeach; ?>
@@ -187,4 +192,19 @@ require __DIR__ . '/../includes/header.php';
     </div>
   <?php endif; ?>
 </section>
+<script>
+(function () {
+  var mode = document.getElementById('l_mode');
+  var wrap = document.getElementById('l_room_wrap');
+  var room = document.getElementById('l_room');
+  if (!mode || !wrap || !room) return;
+  function syncMode() {
+    var online = mode.value === 'online';
+    wrap.style.display = online ? 'none' : '';
+    room.required = !online;
+  }
+  mode.addEventListener('change', syncMode);
+  syncMode();
+})();
+</script>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

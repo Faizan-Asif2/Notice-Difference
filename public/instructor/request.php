@@ -33,8 +33,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $pMode     = $_POST['proposed_mode'] ?? '';
 
     // The lecture must belong to THIS instructor and still be scheduled.
+    // Effective mode and room reflect any previously approved mode_change or room_change.
     $st = $db->prepare(
-        "SELECT l.id, l.section_id, l.original_date, l.original_room, l.original_mode, l.original_start_at, c.code
+        "SELECT l.id, l.section_id, l.original_date, l.original_room, l.original_mode, l.original_start_at, c.code,
+                COALESCE((SELECT x.proposed_mode FROM change_requests x
+                          WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                          ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS effective_mode,
+                COALESCE((SELECT x.proposed_room FROM change_requests x
+                          WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_room IS NOT NULL
+                          ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_room) AS effective_room
          FROM lectures l JOIN courses c ON c.id = l.course_id
          WHERE l.id = ? AND l.instructor_id = ? AND l.status = 'scheduled'"
     );
@@ -84,16 +91,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $prop['start'] = $pStart; $prop['end'] = $pEnd;
             }
         } elseif ($type === 'room_change') {
-            if ($pRoom === '' || strlen($pRoom) > 50) {
+            if ($lec['effective_mode'] === 'online') {
+                $errors[] = 'Online lectures have no room. Use Mode change to move the lecture on campus.';
+            } elseif ($pRoom === '' || strlen($pRoom) > 50) {
                 $errors[] = 'Enter the new room (up to 50 characters).';
-            } elseif ($pRoom === $lec['original_room']) {
+            } elseif ($pRoom === $lec['effective_room']) {
                 $errors[] = 'The new room is the same as the current room.';
             } else {
                 $prop['room'] = $pRoom;
             }
         } elseif ($type === 'mode_change') {
-            if (!in_array($pMode, ['on_campus', 'online'], true) || $pMode === $lec['original_mode']) {
+            if (!in_array($pMode, ['on_campus', 'online'], true) || $pMode === $lec['effective_mode']) {
                 $errors[] = 'Choose a mode different from the current one.';
+            } elseif ($pMode === 'on_campus') {
+                if ($pRoom === '' || strlen($pRoom) > 50) {
+                    $errors[] = 'Enter a room for the on-campus lecture (up to 50 characters).';
+                } else {
+                    $prop['mode'] = $pMode;
+                    $prop['room'] = $pRoom;
+                }
             } else {
                 $prop['mode'] = $pMode;
             }
@@ -186,8 +202,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Future scheduled lectures of this instructor.
 $st = $db->prepare(
-    "SELECT l.id, l.original_date, l.original_start, l.original_end, l.original_room, l.original_start_at,
-            c.code, c.name, s.name AS section
+    "SELECT l.id, l.original_date, l.original_start, l.original_end, l.original_room, l.original_mode, l.original_start_at,
+            c.code, c.name, s.name AS section,
+            COALESCE((SELECT x.proposed_mode FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS effective_mode
      FROM lectures l
      JOIN courses c ON c.id = l.course_id
      JOIN sections s ON s.id = l.section_id
@@ -243,7 +262,7 @@ require __DIR__ . '/../includes/header.php';
         $label = $l['code'] . ' ' . $l['name'] . ', ' . fmtDate($l['original_date']) . ' ' . fmtTime($l['original_start'])
                . ' (section ' . $l['section'] . ') - ' . ($late ? 'LATE, deadline passed' : 'deadline ' . $dlText);
       ?>
-        <option value="<?= (int)$l['id'] ?>" data-date="<?= e($l['original_date']) ?>" data-late="<?= $late ? '1' : '0' ?>"<?= (int)($old['lecture_id'] ?? 0) === (int)$l['id'] ? ' selected' : '' ?>><?= e($label) ?></option>
+        <option value="<?= (int)$l['id'] ?>" data-date="<?= e($l['original_date']) ?>" data-mode="<?= e($l['effective_mode']) ?>" data-late="<?= $late ? '1' : '0' ?>"<?= (int)($old['lecture_id'] ?? 0) === (int)$l['id'] ? ' selected' : '' ?>><?= e($label) ?></option>
       <?php endforeach; ?>
     </select>
 
@@ -272,16 +291,16 @@ require __DIR__ . '/../includes/header.php';
       <div><label for="proposed_start">New start time</label><input type="time" id="proposed_start" name="proposed_start" value="<?= e($old['proposed_start'] ?? '') ?>"></div>
       <div><label for="proposed_end">New end time</label><input type="time" id="proposed_end" name="proposed_end" value="<?= e($old['proposed_end'] ?? '') ?>"></div>
     </div>
-    <div data-types="room_change">
-      <label for="proposed_room">New room</label>
-      <input type="text" id="proposed_room" name="proposed_room" value="<?= e($old['proposed_room'] ?? '') ?>">
-    </div>
     <div data-types="mode_change">
       <label for="proposed_mode">New mode</label>
       <select id="proposed_mode" name="proposed_mode">
-        <option value="on_campus">On campus</option>
-        <option value="online">Online</option>
+        <option value="on_campus"<?= ($old['proposed_mode'] ?? '') === 'on_campus' ? ' selected' : '' ?>>On campus</option>
+        <option value="online"<?= ($old['proposed_mode'] ?? '') === 'online' ? ' selected' : '' ?>>Online</option>
       </select>
+    </div>
+    <div id="room-field">
+      <label for="proposed_room">New room</label>
+      <input type="text" id="proposed_room" name="proposed_room" value="<?= e($old['proposed_room'] ?? '') ?>">
     </div>
 
     <label for="reason">Reason</label>
@@ -325,21 +344,48 @@ require __DIR__ . '/../includes/header.php';
 (function () {
   var type = document.getElementById('change_type');
   var lecture = document.getElementById('lecture_id');
+  var pMode = document.getElementById('proposed_mode');
+  var roomField = document.getElementById('room-field');
+  var roomInput = document.getElementById('proposed_room');
   if (!type || !lecture) return;
   // Only a convenience. The server calculates the real result and enforces every rule.
   function sync() {
     var opt = lecture.options[lecture.selectedIndex];
     var lateOrig = !!opt && opt.getAttribute('data-late') === '1';
+    var curMode = opt ? (opt.getAttribute('data-mode') || '') : '';
 
     // Original deadline passed: only a cancellation can be chosen.
+    // Online lectures cannot have a room change.
     Array.prototype.forEach.call(type.options, function (o) {
-      if (o.value && o.value !== 'cancellation') o.disabled = lateOrig;
+      if (!o.value) return;
+      if (lateOrig) {
+        o.disabled = o.value !== 'cancellation';
+      } else {
+        o.disabled = (o.value === 'room_change' && curMode === 'online');
+      }
     });
     if (lateOrig && type.value && type.value !== 'cancellation') type.value = 'cancellation';
+    if (!lateOrig && curMode === 'online' && type.value === 'room_change') type.value = '';
 
     document.querySelectorAll('[data-types]').forEach(function (el) {
       el.style.display = el.getAttribute('data-types').split(' ').indexOf(type.value) > -1 ? '' : 'none';
     });
+
+    if (pMode) {
+      Array.prototype.forEach.call(pMode.options, function (o) {
+        o.disabled = !!curMode && o.value === curMode;
+      });
+      if (curMode && pMode.value === curMode) {
+        pMode.value = curMode === 'online' ? 'on_campus' : 'online';
+      }
+    }
+
+    var showRoom = (type.value === 'room_change' && curMode !== 'online')
+                || (type.value === 'mode_change' && !!pMode && pMode.value === 'on_campus');
+    if (roomField && roomInput) {
+      roomField.style.display = showRoom ? '' : 'none';
+      roomInput.required = showRoom;
+    }
 
     // New start less than 24 hours away.
     var soon = false;
@@ -357,6 +403,7 @@ require __DIR__ . '/../includes/header.php';
   }
   type.addEventListener('change', sync);
   lecture.addEventListener('change', sync);
+  if (pMode) pMode.addEventListener('change', sync);
   ['proposed_date', 'proposed_start'].forEach(function (id) {
     document.getElementById(id).addEventListener('input', sync);
   });

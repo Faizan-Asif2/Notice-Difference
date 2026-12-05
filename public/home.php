@@ -20,8 +20,7 @@ $statusLabels = [
 ];
 
 function slotText($date, $start, $end, $room, $mode) {
-    $text = fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . $room;
-    return $mode === 'online' ? $text . ' (online)' : $text;
+    return fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . placeText($room, $mode);
 }
 
 $todayLectures = [];
@@ -37,7 +36,7 @@ if ($role === 'student') {
 
     // Lectures today, for the courses and sections this student is enrolled in.
     $stmt = $db->prepare(
-        "SELECT l.original_start, l.original_end, l.original_room, l.status, c.code, c.name, u.full_name AS instructor
+        "SELECT l.original_start, l.original_end, l.original_room, l.original_mode, l.status, c.code, c.name, u.full_name AS instructor
          FROM enrollments en
          JOIN lectures l ON l.course_id = en.course_id AND l.section_id = en.section_id
          JOIN courses c ON c.id = l.course_id
@@ -168,7 +167,7 @@ require __DIR__ . '/includes/header.php';
                 <div class="slot-time"><?= e(fmtTime($l['original_start'])) ?><span><?= e(fmtTime($l['original_end'])) ?></span></div>
                 <div>
                   <div class="slot-title"><?= e($l['code']) ?> <?= e($l['name']) ?></div>
-                  <div class="meta"><?= e($l['instructor']) ?>, <?= e($l['original_room']) ?></div>
+                  <div class="meta"><?= e($l['instructor']) ?>, <?= e(placeText($l['original_room'], $l['original_mode'])) ?></div>
                 </div>
                 <span class="badge <?= e($st[1]) ?>"><?= e($st[0]) ?></span>
               </li>
