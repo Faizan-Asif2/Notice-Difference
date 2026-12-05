@@ -80,8 +80,7 @@ if ($layout === 'app') {
         <a href="<?= BASE_URL ?>/#about">About</a>
       </nav>
       <div class="pub-actions">
-        <a class="btn btn-outline" href="<?= BASE_URL ?>/auth/login.php">Log in</a>
-        <a class="btn" href="<?= BASE_URL ?>/auth/register.php">Sign up</a>
+        <a class="btn" href="<?= BASE_URL ?>/auth/login.php">Log in</a>
       </div>
     </div>
   </div>

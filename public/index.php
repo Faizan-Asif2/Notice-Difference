@@ -17,8 +17,7 @@ require __DIR__ . '/includes/header.php';
     <h1>Never Miss a Lecture Change.</h1>
     <p class="sub">NoticeDiff shows students every approved timetable change, the reason behind it, and whether notice was given in time, so you can plan your day and your commute.</p>
     <div class="cta-row">
-      <a class="btn btn-lg" href="<?= BASE_URL ?>/auth/register.php">Get started</a>
-      <a class="btn btn-outline btn-lg" href="<?= BASE_URL ?>/auth/login.php">Log in</a>
+      <a class="btn btn-lg" href="<?= BASE_URL ?>/auth/login.php">Log in</a>
     </div>
   </div>
   <div class="preview" role="img" aria-label="Preview of the student dashboard with example data">
@@ -95,7 +94,7 @@ require __DIR__ . '/includes/header.php';
 
 <section class="final-cta">
   <h2>Know before you go.</h2>
-  <p>Create a student account to see your timetable changes.</p>
-  <a class="btn btn-lg" href="<?= BASE_URL ?>/auth/register.php">Get started</a>
+  <p>Log in with your university account to see your timetable changes.</p>
+  <a class="btn btn-lg" href="<?= BASE_URL ?>/auth/login.php">Log in</a>
 </section>
 <?php require __DIR__ . '/includes/footer.php'; ?>

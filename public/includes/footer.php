@@ -21,7 +21,6 @@
       <h3>Account</h3>
       <ul>
         <li><a href="<?= BASE_URL ?>/auth/login.php">Log in</a></li>
-        <li><a href="<?= BASE_URL ?>/auth/register.php">Sign up</a></li>
       </ul>
     </div>
   </div>

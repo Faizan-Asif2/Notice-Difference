@@ -28,9 +28,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$errors) {
             try {
-                $db->prepare('INSERT INTO users (full_name, email, password_hash, role) VALUES (?, ?, ?, ?)')
+                $db->prepare('INSERT INTO users (full_name, email, password_hash, role, must_change_password) VALUES (?, ?, ?, ?, 1)')
                    ->execute([$new['full_name'], $new['email'], password_hash($pw, PASSWORD_DEFAULT), $new['role']]);
-                setFlash('Account created for ' . $new['full_name'] . ' as ' . $new['role'] . '.');
+                setFlash('Account created for ' . $new['full_name'] . ' as ' . $new['role'] . '. Give them the temporary password privately; they must change it at their next login.');
                 header('Location: ' . $_SERVER['SCRIPT_NAME']);
                 exit;
             } catch (PDOException $ex) {
@@ -115,7 +115,7 @@ require __DIR__ . '/../includes/header.php';
 
 <section class="card form-card mt">
   <h2>Create an account</h2>
-  <p class="hint">Use this for instructors and administrators. Students can also register themselves.</p>
+  <p class="hint">Only administrators can create accounts. New users must change their temporary password at their first login.</p>
   <form method="post">
     <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
     <input type="hidden" name="action" value="create">

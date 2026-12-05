@@ -16,15 +16,15 @@ Linux (Ubuntu), Apache, MySQL, PHP (PDO), HTML, CSS and JavaScript. No framework
 
 | Role | Can do |
 |---|---|
-| Student | Sign up, view own timetable (original and approved schedule), notifications, change history |
+| Student | View own timetable (original and approved schedule), notifications, change history |
 | Instructor | Submit change requests for own lectures, see request status and 24-hour deadlines |
-| Administrator | Manage courses, sections, enrollments, the official timetable, approve or reject requests |
+| Administrator | Create accounts, manage courses, sections, enrollments, the official timetable, approve or reject requests |
 
-Public signup always creates a student. Instructor and administrator roles are assigned by an administrator in the database.
+All accounts (student, instructor, administrator) are created by an administrator with a temporary password that must be changed on first login.
 
 ## Implemented features
 
-- Registration and login with hashed passwords, PHP sessions, CSRF tokens
+- Admin-managed accounts and login with hashed passwords, forced password change on first login, PHP sessions, CSRF tokens
 - Role-based access control, enforced on the server for every protected page
 - Admin: user list, semesters, sections, courses, enrollments, official timetable
 - Instructor request form: cancellation, reschedule, time change, room change, mode change
@@ -62,13 +62,13 @@ sudo mysql noticediff < database/schema.sql
 4. Create a MySQL user limited to that database (`SELECT, INSERT, UPDATE, DELETE`).
 5. Store the credentials in a private env file that is **not** committed to Git. The variables are
    `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASS`. See `config/database.php` for the path it reads.
-6. Register an account through the site, then promote it:
+6. Create the first administrator account from the terminal:
 
 ```bash
-sudo mysql -e "UPDATE noticediff.users SET role='admin' WHERE email='you@example.com';"
+php database/create_admin.php
 ```
 
-Log out and in again so the session picks up the new role.
+Then log in and create student, instructor, and administrator accounts from User management.
 
 ## Security notes
 

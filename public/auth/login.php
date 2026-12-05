@@ -62,10 +62,9 @@ require __DIR__ . '/../includes/header.php';
           <input type="password" id="password" name="password" autocomplete="current-password" required>
           <button type="button" class="pw-toggle" data-toggle="password" aria-label="Show password">Show</button>
         </div>
-        <p class="hint">Forgot your password? Ask your timetable coordinator to reset it.</p>
+        <p class="hint">Accounts are created by the administrator. Forgot your password? Ask the administrator.</p>
         <button type="submit" class="btn btn-block">Log in</button>
       </form>
-      <p class="auth-alt">New student? <a href="<?= BASE_URL ?>/auth/register.php">Create an account</a></p>
     </div>
   </section>
 </div>

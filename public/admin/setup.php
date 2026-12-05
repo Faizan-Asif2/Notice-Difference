@@ -199,7 +199,7 @@ require __DIR__ . '/../includes/header.php';
         <option value="">Choose...</option>
         <?php foreach ($instructors as $i): ?><option value="<?= (int)$i['id'] ?>"><?= e($i['full_name']) ?></option><?php endforeach; ?>
       </select>
-      <?php if (!$instructors): ?><p class="hint">No instructor accounts yet. Register an account, then promote it to instructor.</p><?php endif; ?>
+      <?php if (!$instructors): ?><p class="hint">No instructor accounts yet. Create an instructor account on User management.</p><?php endif; ?>
       <button type="submit" class="btn btn-sm">Add course</button>
     </form>
   </section>

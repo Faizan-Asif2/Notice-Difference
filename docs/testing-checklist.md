@@ -17,9 +17,10 @@ Record Pass or Fail and the date for each row.
 
 | # | Scenario | Expected | Result |
 |---|---|---|---|
-| 7 | Register with a new email | Account created, role is student | |
-| 8 | Register with an existing email | "Already registered" message | |
-| 9 | Register with a short password | Rejected | |
+| 7 | Admin creates a student account on User management | Account created (`must_change_password = 1`), reminder shown to give temporary password privately | |
+| 8 | Admin creates an account with an existing email | "Already registered" message | |
+| 9 | New user logs in with temporary password | Forced to `/auth/change_password.php` before accessing dashboard | |
+| 9a | Open `/auth/register.php` in the browser | 404 Not Found (public signup disabled) | |
 | 10 | Log in with a wrong password | One generic error message | |
 | 11 | Log out, press Back | Protected page is not shown | |
 | 12 | Password column in the database | Starts with `$2y$` | |
@@ -61,7 +62,7 @@ Record Pass or Fail and the date for each row.
 | # | Scenario | Expected | Result |
 |---|---|---|---|
 | 30 | Log in with `' OR '1'='1` as the email | Login fails | |
-| 31 | Register with the name `<script>alert(1)</script>` | Shown as plain text, no popup | |
+| 31 | Admin creates an account with the name `<script>alert(1)</script>` | Shown as plain text, no popup | |
 | 32 | Submit a form without the CSRF token | Rejected (HTTP 400) | |
 | 33 | Open `/config/database.php` in the browser | Not reachable | |
 ## Commute preferences (student)
