@@ -6,3 +6,6 @@
 # Git backup
 .git-backup/
 *.bak
+
+# Local seed data (contains real instructor names and emails)
+database/seed_data.local.php
