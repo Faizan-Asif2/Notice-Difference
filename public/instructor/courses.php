@@ -42,10 +42,16 @@ foreach ($st->fetchAll() as $row) {
 
 // The next scheduled lecture of each course.
 $next = $db->prepare(
-    "SELECT original_date, original_start, original_room, original_mode
-     FROM lectures
-     WHERE course_id = ? AND instructor_id = ? AND status = 'scheduled' AND original_start_at > ?
-     ORDER BY original_start_at LIMIT 1"
+    "SELECT l.original_date, l.original_start,
+            COALESCE((SELECT x.proposed_room FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_room IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_room) AS eff_room,
+            COALESCE((SELECT x.proposed_mode FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS eff_mode
+     FROM lectures l
+     WHERE l.course_id = ? AND l.instructor_id = ? AND l.status = 'scheduled' AND l.original_start_at > ?
+     ORDER BY l.original_start_at LIMIT 1"
 );
 
 $pageTitle = 'My courses';
@@ -80,7 +86,7 @@ require __DIR__ . '/../includes/header.php';
         <p class="mt"><strong><?= (int)$c['upcoming'] ?></strong> upcoming scheduled lecture(s)</p>
         <p class="meta">
           <?php if ($n): ?>
-            Next: <?= e(fmtDate($n['original_date']) . ', ' . fmtTime($n['original_start']) . ', ' . placeText($n['original_room'], $n['original_mode'])) ?>
+            Next: <?= e(fmtDate($n['original_date']) . ', ' . fmtTime($n['original_start']) . ', ' . placeText($n['eff_room'], $n['eff_mode'])) ?>
           <?php else: ?>
             No upcoming lecture is scheduled.
           <?php endif; ?>

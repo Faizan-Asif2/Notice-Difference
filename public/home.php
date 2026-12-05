@@ -37,7 +37,13 @@ if ($role === 'student') {
 
     // Lectures today, for the courses and sections this student is enrolled in.
     $stmt = $db->prepare(
-        "SELECT l.original_start, l.original_end, l.original_room, l.original_mode, l.status, c.code, c.name, u.full_name AS instructor
+        "SELECT l.original_start, l.original_end, l.status, c.code, c.name, u.full_name AS instructor,
+                COALESCE((SELECT x.proposed_room FROM change_requests x
+                          WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_room IS NOT NULL
+                          ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_room) AS eff_room,
+                COALESCE((SELECT x.proposed_mode FROM change_requests x
+                          WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                          ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS eff_mode
          FROM enrollments en
          JOIN lectures l ON l.course_id = en.course_id AND l.section_id = en.section_id
          JOIN courses c ON c.id = l.course_id
@@ -170,7 +176,7 @@ require __DIR__ . '/includes/header.php';
                 <div class="slot-time"><?= e(fmtTime($l['original_start'])) ?><span><?= e(fmtTime($l['original_end'])) ?></span></div>
                 <div>
                   <div class="slot-title"><?= e($l['code']) ?> <?= e($l['name']) ?></div>
-                  <div class="meta"><?= e($l['instructor']) ?>, <?= e(placeText($l['original_room'], $l['original_mode'])) ?></div>
+                  <div class="meta"><?= e($l['instructor']) ?>, <?= e(placeText($l['eff_room'], $l['eff_mode'])) ?></div>
                 </div>
                 <span class="badge <?= e($st[1]) ?>"><?= e($st[0]) ?></span>
               </li>

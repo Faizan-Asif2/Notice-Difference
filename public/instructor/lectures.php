@@ -18,15 +18,21 @@ $st->execute([$uid]);
 $courses = $st->fetchAll();
 
 $st = $db->prepare(
-    'SELECT l.original_date, l.original_start, l.original_end, l.original_room, l.original_mode, l.status,
+    "SELECT l.original_date, l.original_start, l.original_end, l.original_room, l.original_mode, l.status,
             c.code, s.name AS section,
-            (SELECT cr.status FROM change_requests cr WHERE cr.lecture_id = l.id ORDER BY cr.id DESC LIMIT 1) AS last_request
+            (SELECT cr.status FROM change_requests cr WHERE cr.lecture_id = l.id ORDER BY cr.id DESC LIMIT 1) AS last_request,
+            COALESCE((SELECT x.proposed_room FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_room IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_room) AS eff_room,
+            COALESCE((SELECT x.proposed_mode FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS eff_mode
      FROM lectures l
      JOIN courses c ON c.id = l.course_id
      JOIN sections s ON s.id = l.section_id
      WHERE l.instructor_id = ?
      ORDER BY l.original_date DESC, l.original_start DESC
-     LIMIT 60'
+     LIMIT 60"
 );
 $st->execute([$uid]);
 $lectures = $st->fetchAll();
@@ -72,13 +78,19 @@ require __DIR__ . '/../includes/header.php';
       <table class="table">
         <thead><tr><th>Date</th><th>Time</th><th>Course</th><th>Section</th><th>Room</th><th>Status</th><th>Latest request</th></tr></thead>
         <tbody>
-          <?php foreach ($lectures as $l): ?>
+          <?php foreach ($lectures as $l):
+            $origPlace = placeText($l['original_room'], $l['original_mode']);
+            $effPlace  = placeText($l['eff_room'], $l['eff_mode']);
+          ?>
             <tr>
               <td><?= e(fmtDate($l['original_date'])) ?></td>
               <td><?= e(fmtTime($l['original_start']) . ' to ' . fmtTime($l['original_end'])) ?></td>
               <td><?= e($l['code']) ?></td>
               <td><?= e($l['section']) ?></td>
-              <td><?= e(placeText($l['original_room'], $l['original_mode'])) ?></td>
+              <td>
+                <?= e($effPlace) ?>
+                <?php if ($effPlace !== $origPlace): ?><div class="meta">Original: <?= e($origPlace) ?></div><?php endif; ?>
+              </td>
               <td><span class="badge <?= e($statusClass[$l['status']] ?? 'neutral') ?>"><?= e(ucfirst($l['status'])) ?></span></td>
               <td><?= $l['last_request'] ? '<span class="badge ' . e($reqClass[$l['last_request']] ?? 'neutral') . '">' . e(ucfirst($l['last_request'])) . '</span>' : '<span class="meta">None</span>' ?></td>
             </tr>

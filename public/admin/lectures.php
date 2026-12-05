@@ -287,13 +287,19 @@ $sections = $db->query(
      ORDER BY m.start_date DESC, s.name'
 )->fetchAll();
 $lectures = $db->query(
-    'SELECT l.original_date, l.original_start, l.original_end, l.original_room, l.original_mode, l.status,
-            c.code, c.name, s.name AS section
+    "SELECT l.original_date, l.original_start, l.original_end, l.original_room, l.original_mode, l.status,
+            c.code, c.name, s.name AS section,
+            COALESCE((SELECT x.proposed_room FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_room IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_room) AS eff_room,
+            COALESCE((SELECT x.proposed_mode FROM change_requests x
+                      WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                      ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS eff_mode
      FROM lectures l
      JOIN courses c ON c.id = l.course_id
      JOIN sections s ON s.id = l.section_id
      ORDER BY l.original_date DESC, l.original_start DESC
-     LIMIT 30'
+     LIMIT 30"
 )->fetchAll();
 $flash = takeFlash();
 
@@ -478,13 +484,19 @@ require __DIR__ . '/../includes/header.php';
       <table class="table">
         <thead><tr><th>Date</th><th>Time</th><th>Course</th><th>Section</th><th>Room</th><th>Status</th></tr></thead>
         <tbody>
-          <?php foreach ($lectures as $l): ?>
+          <?php foreach ($lectures as $l):
+            $origPlace = placeText($l['original_room'], $l['original_mode']);
+            $effPlace  = placeText($l['eff_room'], $l['eff_mode']);
+          ?>
             <tr>
               <td><?= e(fmtDate($l['original_date'])) ?></td>
               <td><?= e(fmtTime($l['original_start']) . ' to ' . fmtTime($l['original_end'])) ?></td>
               <td><?= e($l['code'] . ' ' . $l['name']) ?></td>
               <td><?= e($l['section']) ?></td>
-              <td><?= e(placeText($l['original_room'], $l['original_mode'])) ?></td>
+              <td>
+                <?= e($effPlace) ?>
+                <?php if ($effPlace !== $origPlace): ?><div class="meta">Original: <?= e($origPlace) ?></div><?php endif; ?>
+              </td>
               <td><span class="badge neutral"><?= e(ucfirst($l['status'])) ?></span></td>
             </tr>
           <?php endforeach; ?>
