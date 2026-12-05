@@ -31,7 +31,9 @@ Record Pass or Fail and the date for each row.
 |---|---|---|---|
 | 13 | Request for a lecture more than 24 hours away | Saved, `is_late = 0` | |
 | 14 | Request for a lecture under 24 hours away, no emergency text | Rejected with a message | |
-| 15 | Same request with an emergency explanation | Saved, `is_late = 1` | |
+| 15 | Late request (under 24h) as a non-cancellation | Rejected; only cancellations allowed when late | |
+| 15a | Late cancellation with an emergency explanation (10+ chars) | Saved, `is_late = 1` | |
+| 15b | On-time pending request approved after `deadline_at` passes | Approved; `is_late` stays `0` and `deadline_at` stays unchanged | |
 | 16 | Second request for a lecture that already has a pending one | Rejected | |
 | 17 | Instructor tries another instructor's lecture id | Rejected | |
 
@@ -76,3 +78,17 @@ Record Pass or Fail and the date for each row.
 | C6 | Set return bus earlier than the changed lecture's end, open the dashboard | "Schedule impact" shows "Possible conflict ... after your return bus" | |
 | C7 | Set return bus later than the lecture's end, open the dashboard | Change is listed, no conflict line | |
 | C8 | Log in as admin in a different browser, open /student/commute.php | 403, not the page | |
+
+## Online lectures, recurring batches, and free slots
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| O1 | Admin adds an online lecture with no room | Saved with `original_room = 'Online'`, displays as `Online` | |
+| O2 | Admin adds an on-campus lecture with no room | Rejected with room validation error | |
+| O3 | Instructor requests `mode_change` from online to on-campus without room | Rejected; room required | |
+| O4 | Instructor requests `room_change` on an online lecture | Rejected | |
+| R1 | Admin previews Mon/Wed weekly lectures for a 16-week semester with a skipped date | Lists exact dates, skipped date absent, nothing saved yet | |
+| R2 | Admin confirms a batch containing a conflicting date | Nothing saved; conflicting dates listed | |
+| R3 | Admin confirms a clean batch and refreshes the page | Lectures inserted once (PRG prevents duplicate inserts) | |
+| F1 | Instructor picks reschedule/time change on a day with 2 lectures | Shows both busy slots (no instructor names) and 30+ min free windows | |
+| F2 | Instructor requests `free_slots.php` with another instructor's `lecture_id` | HTTP 403 JSON error | |

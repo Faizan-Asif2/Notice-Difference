@@ -36,14 +36,14 @@ erDiagram
 | change_requests | A proposed change. Stays separate from the lecture until approved. |
 | notifications | One in-app message per student, created on approval, with read status. |
 | change_history | Append-only audit trail of what happened and who did it. |
-| transport_settings | Optional student commute data. Designed, not yet used by the interface. |
+| transport_settings | Optional student commute data used by commute warnings and the admin transport check. |
 
 ## Key decisions
 
 1. **Original timetable is preserved.** Approval only changes `lectures.status`. The `original_*` columns are never updated.
 2. **Proposed and approved are separate.** A request is a row in `change_requests` with status pending, approved or rejected. Students see only approved ones.
-3. **24-hour rule.** `lectures.original_start_at` (UTC) minus 24 hours gives `change_requests.deadline_at`. The server computes it. `is_late` records whether the request missed it.
-4. **Late requests.** They are allowed with an emergency explanation in `late_justification`, and they are flagged everywhere they appear.
+3. **24-hour rule (submission-time only).** At submission, the server sets `change_requests.deadline_at` to `original_start_at` minus 24 hours (or the earlier of original start and proposed start minus 24 hours for `reschedule` and `time_change`), and writes `is_late` (`submitted_at > deadline_at`). Approval never modifies `deadline_at` or `is_late`.
+4. **Late requests.** Requests under 24 hours notice (`is_late = 1`) are allowed only as cancellations with an emergency explanation in `late_justification`, and they are flagged everywhere they appear.
 5. **Accountability.** `requested_by`, `reviewed_by`, `submitted_at` and `reviewed_at` record who did what and when.
 6. **Audit trail.** Triggers reject any UPDATE or DELETE on `change_history`.
 7. **Time.** All times are stored in UTC and converted to Pakistan time for display.

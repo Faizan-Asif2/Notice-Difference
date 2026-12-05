@@ -179,9 +179,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = $_SESSION['full_name'] . ' requested: ' . strtolower($types[$type]) . ' for ' . $lec['code']
                  . ' on ' . fmtDate($lec['original_date']) . '. '
                  . ($isLate ? 'LATE notice (emergency cancellation). Decide as soon as possible.'
-                            : 'Notice given on time.')
-                 . ' Approve before ' . toLocalTime($deadline->format('Y-m-d H:i:s'), 'D j M, g:i A')
-                 . ' so students get 24 hours notice.';
+                            : 'Notice given on time.');
             $ins = $db->prepare('INSERT INTO notifications (user_id, change_request_id, message) VALUES (?, ?, ?)');
             foreach ($admins as $aid) {
                 $ins->execute([(int)$aid, $reqId, $msg]);

@@ -67,15 +67,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errors[] = 'This request has already been reviewed.';
             } else {
                 $nowDt   = new DateTime('now', $utc);
-                $lateNow = ((int)$r['is_late'] === 1) || ($nowDt > new DateTime($r['deadline_at'], $utc));
+                $isLate  = (int)$r['is_late'] === 1;
                 $problem = '';
 
                 // The rules are enforced here on the server, not only by the buttons.
                 if ($decision === 'approve') {
                     if (new DateTime($r['original_start_at'], $utc) <= $nowDt) {
                         $problem = 'This lecture has already started, so the request cannot be approved. Reject it.';
-                    } elseif ($lateNow && $r['change_type'] !== 'cancellation') {
-                        $problem = 'The 24-hour deadline has passed. Only an emergency cancellation can be approved now. Reject this request.';
                     } elseif ($slot = proposedSlot($r)) {
                         $conf = slotConflicts($db, (int)$r['section_id'], $slot[0], $slot[1], $slot[2], (int)$r['lecture_id']);
                         if ($conf) {
@@ -106,10 +104,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $db->commit();
                         setFlash('Request rejected. The instructor was notified. Students were not.');
                     } else {
-                        // Students are notified now. If that is after the deadline, they got late notice.
+                        // 24-hour notice is measured at submission only; approval does not change is_late.
                         $db->prepare(
-                            "UPDATE change_requests SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ?, is_late = ? WHERE id = ?"
-                        )->execute([$adminId, $now, $note !== '' ? $note : null, $lateNow ? 1 : 0, $reqId]);
+                            "UPDATE change_requests SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?"
+                        )->execute([$adminId, $now, $note !== '' ? $note : null, $reqId]);
 
                         $newStatus = ['cancellation' => 'cancelled', 'reschedule' => 'rescheduled'][$r['change_type']] ?? null;
                         if ($newStatus) {
@@ -129,8 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $r['proposed_mode']  ?: $r['original_mode']
                             );
                         }
-                        $hours  = (int)floor(noticeHours($now, $r['original_start_at']));
-                        $notice = $lateNow ? 'Late notice (under 24 hours).' : 'Notice given ' . $hours . ' hours ahead.';
+                        $hours  = (int)floor(noticeHours($r['submitted_at'], $r['original_start_at']));
+                        $notice = $isLate ? 'Late notice (under 24 hours).' : 'Notice given ' . $hours . ' hours ahead.';
                         $message = $r['code'] . ' ' . $r['course_name'] . ' (' . $r['instructor'] . '): ' . $label
                                  . '. Was: ' . $original . '. Now: ' . $updated
                                  . '. Reason: ' . $r['reason'] . '. Status: Approved. ' . $notice;
@@ -148,8 +146,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                              VALUES (?, ?, ?, ?, ?)'
                         );
                         $hist->execute([$r['lecture_id'], $reqId, 'approved', $adminId,
-                            $label . ' approved. ' . ($lateNow ? 'Late notice.' : 'Met the 24-hour rule.')
-                            . ($lateNow && (int)$r['is_late'] === 0 ? ' Approved after the 24-hour deadline.' : '')
+                            $label . ' approved. ' . ($isLate ? 'Late notice.' : 'Met the 24-hour rule.')
                             . ($note !== '' ? ' Note: ' . $note : '')]);
                         $hist->execute([$r['lecture_id'], $reqId, 'notified', $adminId,
                             count($students) . ' student(s) notified in the app']);
@@ -208,7 +205,7 @@ require __DIR__ . '/../includes/header.php';
 ?>
 <div class="page-head">
   <h1>Change approvals</h1>
-  <p class="date"><?= count($pending) ?> request(s) waiting. Decide before the 24-hour deadline so students get proper notice.</p>
+  <p class="date"><?= count($pending) ?> request(s) waiting for review. The 24-hour notice check is recorded at submission.</p>
 </div>
 
 <?php if ($flash): ?><div class="success mt" role="status"><?= e($flash) ?></div><?php endif; ?>
@@ -227,8 +224,6 @@ require __DIR__ . '/../includes/header.php';
   <?php foreach ($pending as $p):
     $type      = $p['change_type'];
     $instrLate = (int)$p['is_late'] === 1;
-    $deadline  = new DateTime($p['deadline_at'], $utc);
-    $lateNow   = $instrLate || $nowUtc > $deadline;
     $started   = new DateTime($p['original_start_at'], $utc) <= $nowUtc;
     $slot      = proposedSlot($p);
     $conf      = $slot ? slotConflicts($db, (int)$p['section_id'], $slot[0], $slot[1], $slot[2], (int)$p['lecture_id']) : [];
@@ -237,8 +232,6 @@ require __DIR__ . '/../includes/header.php';
     $blocked = '';
     if ($started) {
         $blocked = 'The lecture has already started.';
-    } elseif ($lateNow && $type !== 'cancellation') {
-        $blocked = 'Past the 24-hour deadline: only an emergency cancellation can be approved. Reject this request.';
     } elseif ($conf) {
         $blocked = 'The section already has a lecture at the proposed time.';
     }
@@ -253,7 +246,7 @@ require __DIR__ . '/../includes/header.php';
     );
     $viewDate = $slot ? $slot[0] : $p['original_date'];
   ?>
-    <article class="notice<?= $lateNow ? ' late' : '' ?>">
+    <article class="notice<?= $instrLate ? ' late' : '' ?>">
       <div class="notice-head">
         <div>
           <h3><span class="code"><?= e($p['code']) ?></span><?= e($p['name']) ?> (section <?= e($p['section']) ?>)</h3>
@@ -273,10 +266,10 @@ require __DIR__ . '/../includes/header.php';
       <?php endif; ?>
       <p class="meta">Submitted <?= e(toLocalTime($p['submitted_at'], 'D j M, g:i A')) ?>.</p>
 
-      <?php if ($lateNow): ?>
-        <div class="error">24-hour check: the deadline (<?= e(toLocalTime($p['deadline_at'], 'D j M, g:i A')) ?>) has passed or the request was late. Students would get under 24 hours notice. Only a cancellation can be approved.</div>
+      <?php if ($instrLate): ?>
+        <div class="error">Notice at submission: late (emergency cancellation; deadline was <?= e(toLocalTime($p['deadline_at'], 'D j M, g:i A')) ?>).</div>
       <?php else: ?>
-        <div class="success">24-hour check: approve before <?= e(toLocalTime($p['deadline_at'], 'D j M, g:i A')) ?> so students get at least 24 hours notice.</div>
+        <div class="success">Notice at submission: on time (deadline <?= e(toLocalTime($p['deadline_at'], 'D j M, g:i A')) ?>).</div>
       <?php endif; ?>
 
       <?php if ($slot): ?>

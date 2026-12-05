@@ -26,9 +26,10 @@ All accounts (student, instructor, administrator) are created by an administrato
 
 - Admin-managed accounts and login with hashed passwords, forced password change on first login, PHP sessions, CSRF tokens
 - Role-based access control, enforced on the server for every protected page
-- Admin: user list, semesters, sections, courses, enrollments, official timetable
-- Instructor request form: cancellation, reschedule, time change, room change, mode change
-- Server-calculated 24-hour deadline, late flag, mandatory emergency explanation for late requests
+- Admin: user list, semesters, sections, courses, enrollments, official timetable (single and weekly semester batches)
+- Online lectures require no room and display as "Online" across every view
+- Instructor request form: cancellation, reschedule, time change, room change, mode change, plus section busy/free slot suggestions for reschedule and time change
+- Submission-time 24-hour deadline and late flag (measured once at submission; late requests can only be emergency cancellations)
 - Admin approval and rejection with a confirmation dialog and recorded decision
 - In-app notifications for enrolled students, with read and unread status
 - Student weekly timetable showing original and approved schedules side by side
