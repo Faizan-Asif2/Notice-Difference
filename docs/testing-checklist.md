@@ -92,3 +92,15 @@ Record Pass or Fail and the date for each row.
 | R3 | Admin confirms a clean batch and refreshes the page | Lectures inserted once (PRG prevents duplicate inserts) | |
 | F1 | Instructor picks reschedule/time change on a day with 2 lectures | Shows both busy slots (no instructor names) and 30+ min free windows | |
 | F2 | Instructor requests `free_slots.php` with another instructor's `lecture_id` | HTTP 403 JSON error | |
+
+## Bulk section enrollment
+
+| # | Test | Expected | Result |
+|---|------|----------|--------|
+| E1 | Enrol 2 students into a section whose semester has 3 courses | 6 new enrollments created; re-running reports 0 new and 6 already existed | |
+| E2 | Enrol a student already in a different section of the same semester | That student is refused by name; other selected students still enrolled | |
+| E3 | Enrol into a section whose semester has no courses | Refused with `"Add courses to this semester first."` | |
+| E4 | Add a 4th course to that semester on `admin/setup.php` | Both students are enrolled automatically in their existing section | |
+| E5 | Roster shows `"3 of 4 courses"` for a student missing one; click Repair | Missing enrollment added (`4 of 4 courses`) | |
+| E6 | Click Remove from section on Roster | Deletes only that student's enrollments in that section and semester | |
+| E7 | Non-admin requests `/admin/enroll.php` | HTTP 403 Access denied | |

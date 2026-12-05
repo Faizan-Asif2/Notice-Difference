@@ -67,9 +67,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errors[] = 'Choose an instructor.';
             }
             if (!$errors) {
+                $db->beginTransaction();
                 $db->prepare('INSERT INTO courses (code, name, semester_id, instructor_id) VALUES (?, ?, ?, ?)')
                    ->execute([$code, $name, $semId, $instId]);
-                setFlash('Course added.');
+                $courseId = (int)$db->lastInsertId();
+
+                // Derive each student's section in this semester from existing enrollments.
+                $stSec = $db->prepare(
+                    'SELECT DISTINCT e.student_id, e.section_id
+                     FROM enrollments e
+                     JOIN courses c ON c.id = e.course_id
+                     WHERE c.semester_id = ?'
+                );
+                $stSec->execute([$semId]);
+                $byStudent = [];
+                foreach ($stSec->fetchAll() as $row) {
+                    $byStudent[(int)$row['student_id']][] = (int)$row['section_id'];
+                }
+
+                $insEn = $db->prepare('INSERT INTO enrollments (student_id, course_id, section_id) VALUES (?, ?, ?)');
+                $enrolledCount = 0;
+                $skippedCount  = 0;
+                foreach ($byStudent as $sid => $secIds) {
+                    if (count($secIds) !== 1) {
+                        $skippedCount++;
+                        continue;
+                    }
+                    $insEn->execute([$sid, $courseId, $secIds[0]]);
+                    $enrolledCount++;
+                }
+                $db->commit();
+
+                $msg = 'Course added. ' . $enrolledCount . ' student(s) were enrolled automatically.';
+                if ($skippedCount > 0) {
+                    $msg .= ' ' . $skippedCount . ' student(s) skipped (already in multiple sections).';
+                }
+                setFlash($msg);
             }
 
         } elseif ($action === 'enroll') {
@@ -101,6 +134,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } catch (PDOException $ex) {
+        if ($db->inTransaction()) $db->rollBack();
         if ($ex->getCode() === '23000') {
             $errors[] = 'That record already exists (duplicate code, section or enrollment).';
         } else {
@@ -206,6 +240,7 @@ require __DIR__ . '/../includes/header.php';
 
   <section class="card form-card">
     <h2>4. Enrol a student</h2>
+    <p class="hint">To enrol many students at once use <a href="<?= BASE_URL ?>/admin/enroll.php">Enroll students</a>.</p>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
       <input type="hidden" name="action" value="enroll">

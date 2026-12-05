@@ -921,3 +921,8 @@ input[type=date], input[type=time] { min-width: 0; max-width: 100%; }
 .notice-clickable { cursor: pointer; }
 .notice.focus, .card.focus { outline: 2px solid var(--green); outline-offset: 2px; }
 .table tr.focus td { background: #ECFDF5; }
+
+/* Scrollable student checklist on Enroll students page */
+.check-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; display: grid; gap: 8px; margin-bottom: 12px; background: #fff; }
+.check-item { display: flex; gap: 10px; align-items: center; font-weight: 500; margin: 0; cursor: pointer; }
+.check-item input[type="checkbox"] { width: auto; margin: 0; }

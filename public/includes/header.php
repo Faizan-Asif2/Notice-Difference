@@ -40,6 +40,7 @@ if ($layout === 'app') {
             ['Overview', 'home.php', 'home'],
             ['User management', 'admin/users.php', 'users'],
             ['Courses & enrollments', 'admin/setup.php', 'book'],
+            ['Enroll students', 'admin/enroll.php', 'users'],
             ['Timetable management', 'admin/lectures.php', 'calendar'],
             ['Change approvals', 'admin/approvals.php', 'check'],
                ['Section schedules', 'admin/sections.php', 'file'],

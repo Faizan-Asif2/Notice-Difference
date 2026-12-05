@@ -32,6 +32,8 @@ erDiagram
 | sections | A student group within a semester. |
 | courses | A course with a code, a semester and one instructor. |
 | enrollments | Links a student to a course and a section. Unique per student and course. |
+
+A student's section in a semester is derived from `enrollments` (`SELECT DISTINCT e.student_id, e.section_id FROM enrollments e JOIN courses c ON c.id = e.course_id WHERE c.semester_id = ?`); there is no `section_members` table.
 | lectures | The official timetable. The `original_*` columns are never edited. |
 | change_requests | A proposed change. Stays separate from the lecture until approved. |
 | notifications | One in-app message per student, created on approval, with read status. |
