@@ -291,6 +291,7 @@ require __DIR__ . '/../includes/header.php';
       <div><label for="proposed_start">New start time</label><input type="time" id="proposed_start" name="proposed_start" value="<?= e($old['proposed_start'] ?? '') ?>"></div>
       <div><label for="proposed_end">New end time</label><input type="time" id="proposed_end" name="proposed_end" value="<?= e($old['proposed_end'] ?? '') ?>"></div>
     </div>
+    <div id="slots-box" class="notice" style="display:none;margin-bottom:14px" aria-live="polite"></div>
     <div data-types="mode_change">
       <label for="proposed_mode">New mode</label>
       <select id="proposed_mode" name="proposed_mode">
@@ -347,7 +348,102 @@ require __DIR__ . '/../includes/header.php';
   var pMode = document.getElementById('proposed_mode');
   var roomField = document.getElementById('room-field');
   var roomInput = document.getElementById('proposed_room');
+  var slotsBox = document.getElementById('slots-box');
+  var slotsUrl = <?= json_encode(BASE_URL . '/instructor/free_slots.php') ?>;
+  var lastSlotsKey = '';
+  var fetchSeq = 0;
   if (!type || !lecture) return;
+
+  function clearBox(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function appendGroup(parent, title, items, emptyText) {
+    var p = document.createElement('p');
+    p.className = 'meta';
+    p.style.margin = '8px 0 4px';
+    var strong = document.createElement('strong');
+    strong.textContent = title;
+    p.appendChild(strong);
+    parent.appendChild(p);
+
+    if (!items || items.length === 0) {
+      var none = document.createElement('p');
+      none.className = 'hint';
+      none.style.margin = '0';
+      none.textContent = emptyText;
+      parent.appendChild(none);
+      return;
+    }
+    var ul = document.createElement('ul');
+    ul.style.margin = '4px 0 0 18px';
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      li.textContent = item.text;
+      ul.appendChild(li);
+    });
+    parent.appendChild(ul);
+  }
+
+  function renderSlots(data) {
+    if (!slotsBox) return;
+    clearBox(slotsBox);
+    if (data.error) {
+      var err = document.createElement('p');
+      err.className = 'hint';
+      err.style.margin = '0';
+      err.textContent = data.error;
+      slotsBox.appendChild(err);
+      slotsBox.style.display = '';
+      return;
+    }
+    var head = document.createElement('p');
+    head.style.margin = '0';
+    var strong = document.createElement('strong');
+    strong.textContent = 'This section on ' + data.date_label + ' (' + data.date + ')';
+    head.appendChild(strong);
+    slotsBox.appendChild(head);
+
+    appendGroup(slotsBox, 'Busy slots:', data.busy, 'No other lectures scheduled for this section.');
+    appendGroup(slotsBox, 'Free windows (30+ min):', data.free, 'No free windows of 30 minutes or more between 8:00 AM and 6:00 PM.');
+    slotsBox.style.display = '';
+  }
+
+  function refreshSlots(opt, lateOrig) {
+    if (!slotsBox) return;
+    if (!opt || !opt.value || lateOrig || (type.value !== 'reschedule' && type.value !== 'time_change')) {
+      lastSlotsKey = '';
+      slotsBox.style.display = 'none';
+      clearBox(slotsBox);
+      return;
+    }
+    var slotDate = type.value === 'reschedule'
+      ? document.getElementById('proposed_date').value
+      : opt.getAttribute('data-date');
+    if (!slotDate) {
+      lastSlotsKey = '';
+      slotsBox.style.display = 'none';
+      clearBox(slotsBox);
+      return;
+    }
+    var key = opt.value + '|' + slotDate;
+    if (key === lastSlotsKey) return;
+    lastSlotsKey = key;
+    var seq = ++fetchSeq;
+
+    fetch(slotsUrl + '?lecture_id=' + encodeURIComponent(opt.value) + '&date=' + encodeURIComponent(slotDate), {
+      credentials: 'same-origin'
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (seq !== fetchSeq) return;
+        renderSlots(data);
+      })
+      .catch(function () {
+        if (seq !== fetchSeq) return;
+        renderSlots({ error: 'Could not load section schedule.' });
+      });
+  }
   // Only a convenience. The server calculates the real result and enforces every rule.
   function sync() {
     var opt = lecture.options[lecture.selectedIndex];
@@ -400,6 +496,7 @@ require __DIR__ . '/../includes/header.php';
     document.getElementById('late-box').style.display = lateOrig ? '' : 'none';
     document.getElementById('late-field').style.display = lateOrig ? '' : 'none';
     document.getElementById('soon-box').style.display = soon ? '' : 'none';
+    refreshSlots(opt, lateOrig);
   }
   type.addEventListener('change', sync);
   lecture.addEventListener('change', sync);

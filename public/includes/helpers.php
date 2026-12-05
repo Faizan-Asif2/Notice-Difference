@@ -189,6 +189,50 @@ function proposedSlot(array $r) {
 }
 
 
+// Standard teaching day boundaries used for instructor free-slot suggestions.
+define('DAY_START', '08:00');
+define('DAY_END', '18:00');
+
+// Free gaps of at least $minMinutes between $dayStart and $dayEnd given busy ['start','end'] slots.
+function freeWindows(array $busy, $dayStart, $dayEnd, $minMinutes) {
+    $toMin = function ($hhmm) {
+        $parts = explode(':', substr((string)$hhmm, 0, 5));
+        return ((int)$parts[0]) * 60 + (int)($parts[1] ?? 0);
+    };
+    $fromMin = function ($mins) {
+        return sprintf('%02d:%02d', intdiv($mins, 60), $mins % 60);
+    };
+
+    $startM = $toMin($dayStart);
+    $endM   = $toMin($dayEnd);
+    $slots  = [];
+    foreach ($busy as $b) {
+        $s = max($startM, $toMin($b['start']));
+        $e = min($endM, $toMin($b['end']));
+        if ($s < $e) {
+            $slots[] = [$s, $e];
+        }
+    }
+    usort($slots, function ($a, $b) {
+        return $a[0] <=> $b[0] ?: $a[1] <=> $b[1];
+    });
+
+    $free   = [];
+    $cursor = $startM;
+    foreach ($slots as [$s, $e]) {
+        if ($s - $cursor >= $minMinutes) {
+            $free[] = ['start' => $fromMin($cursor), 'end' => $fromMin($s)];
+        }
+        if ($e > $cursor) {
+            $cursor = $e;
+        }
+    }
+    if ($endM - $cursor >= $minMinutes) {
+        $free[] = ['start' => $fromMin($cursor), 'end' => $fromMin($endM)];
+    }
+    return $free;
+}
+
 // Bus impact for the students enrolled in one course section. Pass the proposed start and end (H:i)
 // to see who would clash with their morning or return bus. Bus times are entered by the students.
 function busImpact(PDO $db, $courseId, $sectionId, $start = null, $end = null) {
