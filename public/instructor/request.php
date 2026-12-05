@@ -21,7 +21,130 @@ $types = [
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrfCheck();
-    $old       = $_POST;
+    $old    = $_POST;
+    $action = $_POST['action'] ?? 'single';
+
+    if ($action === 'bulk_mode') {
+        $parts     = explode(':', $_POST['target'] ?? '', 2);
+        $courseId  = (int)($parts[0] ?? 0);
+        $sectionId = (int)($parts[1] ?? 0);
+        $pMode     = $_POST['bulk_mode'] ?? '';
+        $pRoom     = trim($_POST['bulk_room'] ?? '');
+        $reason    = trim($_POST['bulk_reason'] ?? '');
+
+        if ($courseId <= 0 || $sectionId <= 0) {
+            $errors[] = 'Choose a course and section.';
+        }
+        if (!in_array($pMode, ['online', 'on_campus'], true)) {
+            $errors[] = 'Choose a mode.';
+        } elseif ($pMode === 'on_campus') {
+            if ($pRoom === '' || strlen($pRoom) > 50) {
+                $errors[] = 'Enter a room for on-campus lectures (up to 50 characters).';
+            }
+        } else {
+            $pRoom = null;
+        }
+        if (strlen($reason) < 5 || strlen($reason) > 2000) {
+            $errors[] = 'Enter a reason (5 to 2000 characters).';
+        }
+
+        if (!$errors) {
+            $st = $db->prepare(
+                "SELECT l.id, l.original_start_at, c.code, s.name AS section_name,
+                        COALESCE((SELECT x.proposed_mode FROM change_requests x
+                                  WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
+                                  ORDER BY x.reviewed_at DESC, x.id DESC LIMIT 1), l.original_mode) AS effective_mode,
+                        EXISTS(SELECT 1 FROM change_requests p
+                               WHERE p.lecture_id = l.id AND p.status = 'pending') AS has_pending
+                 FROM lectures l
+                 JOIN courses c ON c.id = l.course_id
+                 JOIN sections s ON s.id = l.section_id
+                 WHERE l.course_id = ? AND l.section_id = ? AND l.instructor_id = ?
+                   AND l.status = 'scheduled' AND l.original_start_at > ?
+                 ORDER BY l.original_start_at"
+            );
+            $st->execute([$courseId, $sectionId, $uid, $now->format('Y-m-d H:i:s')]);
+            $rows = $st->fetchAll();
+
+            if (!$rows) {
+                $errors[] = 'No upcoming scheduled lectures found for that course and section.';
+            } else {
+                $eligible        = [];
+                $skippedPending  = 0;
+                $skippedSameMode = 0;
+                $skippedLate     = 0;
+                foreach ($rows as $row) {
+                    if ((int)$row['has_pending'] === 1) {
+                        $skippedPending++;
+                        continue;
+                    }
+                    if ($row['effective_mode'] === $pMode) {
+                        $skippedSameMode++;
+                        continue;
+                    }
+                    $startAt = new DateTime($row['original_start_at'], $utc);
+                    $dl      = (clone $startAt)->modify('-24 hours');
+                    if ($now > $dl) {
+                        $skippedLate++;
+                        continue;
+                    }
+                    $eligible[] = ['id' => (int)$row['id'], 'deadline' => $dl->format('Y-m-d H:i:s')];
+                }
+
+                if (!$eligible) {
+                    $errors[] = "No eligible lectures found (skipped: {$skippedPending} already pending, {$skippedSameMode} already in that mode, {$skippedLate} under 24 hours notice).";
+                } else {
+                    try {
+                        $db->beginTransaction();
+                        $insReq = $db->prepare(
+                            "INSERT INTO change_requests
+                               (lecture_id, requested_by, change_type, proposed_room, proposed_mode, reason, submitted_at, deadline_at, is_late, late_justification)
+                             VALUES (?, ?, 'mode_change', ?, ?, ?, ?, ?, 0, NULL)"
+                        );
+                        $insHist = $db->prepare(
+                            "INSERT INTO change_history (lecture_id, change_request_id, action, performed_by, details)
+                             VALUES (?, ?, 'requested', ?, ?)"
+                        );
+                        $nowStr    = $now->format('Y-m-d H:i:s');
+                        $modeLabel = $pMode === 'online' ? 'Online' : 'On campus';
+                        $firstReq  = 0;
+                        foreach ($eligible as $item) {
+                            $insReq->execute([$item['id'], $uid, $pRoom, $pMode, $reason, $nowStr, $item['deadline']]);
+                            $rid = (int)$db->lastInsertId();
+                            if ($firstReq === 0) $firstReq = $rid;
+                            $insHist->execute([$item['id'], $rid, $uid, "Mode change to {$modeLabel} requested (semester batch). Notice given on time."]);
+                        }
+
+                        $admins = $db->query("SELECT id FROM users WHERE role = 'admin' AND is_active = 1")->fetchAll(PDO::FETCH_COLUMN);
+                        $code    = $rows[0]['code'];
+                        $secName = $rows[0]['section_name'];
+                        $msg     = $_SESSION['full_name'] . ' requested: mode change to ' . strtolower($modeLabel)
+                                 . ' for ' . count($eligible) . ' upcoming lecture(s) of ' . $code
+                                 . ' (section ' . $secName . '). Notice given on time.';
+                        $insNotif = $db->prepare('INSERT INTO notifications (user_id, change_request_id, message) VALUES (?, ?, ?)');
+                        foreach ($admins as $aid) {
+                            $insNotif->execute([(int)$aid, $firstReq, $msg]);
+                        }
+                        $db->commit();
+
+                        $flashMsg = 'Submitted ' . count($eligible) . ' mode change request(s) for ' . $code . ' (section ' . $secName . '). The administrator has been notified.';
+                        $skipped  = [];
+                        if ($skippedPending > 0)  $skipped[] = $skippedPending . ' already pending';
+                        if ($skippedSameMode > 0) $skipped[] = $skippedSameMode . ' already ' . strtolower($modeLabel);
+                        if ($skippedLate > 0)     $skipped[] = $skippedLate . ' under 24 hours notice';
+                        if ($skipped) $flashMsg .= ' Skipped: ' . implode(', ', $skipped) . '.';
+                        setFlash($flashMsg);
+                        header('Location: ' . $_SERVER['SCRIPT_NAME']);
+                        exit;
+                    } catch (PDOException $ex) {
+                        if ($db->inTransaction()) $db->rollBack();
+                        error_log($ex->getMessage());
+                        $errors[] = 'Something went wrong. Please try again.';
+                    }
+                }
+            }
+        }
+    } else {
     $lectureId = (int)($_POST['lecture_id'] ?? 0);
     $type      = $_POST['change_type'] ?? '';
     $reason    = trim($_POST['reason'] ?? '');
@@ -196,11 +319,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Something went wrong. Please try again.';
         }
     }
+    }
 }
 
 // Future scheduled lectures of this instructor.
 $st = $db->prepare(
-    "SELECT l.id, l.original_date, l.original_start, l.original_end, l.original_room, l.original_mode, l.original_start_at,
+    "SELECT l.id, l.course_id, l.section_id, l.original_date, l.original_start, l.original_end,
+            l.original_room, l.original_mode, l.original_start_at,
             c.code, c.name, s.name AS section,
             COALESCE((SELECT x.proposed_mode FROM change_requests x
                       WHERE x.lecture_id = l.id AND x.status = 'approved' AND x.proposed_mode IS NOT NULL
@@ -213,6 +338,21 @@ $st = $db->prepare(
 );
 $st->execute([$uid, $now->format('Y-m-d H:i:s')]);
 $lectures = $st->fetchAll();
+
+$courseTargets = [];
+foreach ($lectures as $l) {
+    $k = (int)$l['course_id'] . ':' . (int)$l['section_id'];
+    if (!isset($courseTargets[$k])) {
+        $courseTargets[$k] = [
+            'key'     => $k,
+            'code'    => $l['code'],
+            'name'    => $l['name'],
+            'section' => $l['section'],
+            'count'   => 0,
+        ];
+    }
+    $courseTargets[$k]['count']++;
+}
 
 $st = $db->prepare(
     'SELECT cr.change_type, cr.status, cr.is_late, cr.submitted_at, c.code, l.original_date, l.original_start
@@ -243,12 +383,15 @@ require __DIR__ . '/../includes/header.php';
   </ul></div>
 <?php endif; ?>
 
-<section class="card form-card mt">
+<div class="form-grid">
+<section class="card form-card">
+  <h2>Single lecture change</h2>
   <?php if (!$lectures): ?>
     <div class="empty">You have no upcoming scheduled lectures. The administrator adds lectures to the timetable.</div>
   <?php else: ?>
   <form method="post">
     <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
+    <input type="hidden" name="action" value="single">
 
     <label for="lecture_id">Lecture</label>
     <select id="lecture_id" name="lecture_id" required>
@@ -314,6 +457,46 @@ require __DIR__ . '/../includes/header.php';
   </form>
   <?php endif; ?>
 </section>
+
+<section class="card form-card">
+  <h2>Mode change for whole semester</h2>
+  <p class="hint">Request online or on-campus mode for all upcoming lectures of a course &amp; section (at least 24 hours ahead).</p>
+  <?php if (!$courseTargets): ?>
+    <div class="empty">You have no upcoming scheduled lectures.</div>
+  <?php else: ?>
+  <form method="post" id="bulk-mode-form">
+    <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
+    <input type="hidden" name="action" value="bulk_mode">
+
+    <label for="bulk_target">Course &amp; section</label>
+    <select id="bulk_target" name="target" required>
+      <option value="">Choose...</option>
+      <?php foreach ($courseTargets as $t): ?>
+        <option value="<?= e($t['key']) ?>"<?= ($old['target'] ?? '') === $t['key'] ? ' selected' : '' ?>>
+          <?= e($t['code'] . ' ' . $t['name'] . ' (Section ' . $t['section'] . ') — ' . $t['count'] . ' upcoming') ?>
+        </option>
+      <?php endforeach; ?>
+    </select>
+
+    <label for="bulk_mode">New mode</label>
+    <select id="bulk_mode" name="bulk_mode">
+      <option value="online"<?= ($old['bulk_mode'] ?? 'online') === 'online' ? ' selected' : '' ?>>Online</option>
+      <option value="on_campus"<?= ($old['bulk_mode'] ?? '') === 'on_campus' ? ' selected' : '' ?>>On campus</option>
+    </select>
+
+    <div id="bulk_room_wrap">
+      <label for="bulk_room">New room</label>
+      <input type="text" id="bulk_room" name="bulk_room" value="<?= e($old['bulk_room'] ?? '') ?>" placeholder="Room 12">
+    </div>
+
+    <label for="bulk_reason">Reason</label>
+    <textarea id="bulk_reason" name="bulk_reason" required><?= e($old['bulk_reason'] ?? '') ?></textarea>
+
+    <button type="submit" class="btn btn-sm">Request mode change for semester</button>
+  </form>
+  <?php endif; ?>
+</section>
+</div>
 
 <section class="card mt">
   <h2>My requests</h2>
@@ -503,6 +686,19 @@ require __DIR__ . '/../includes/header.php';
     document.getElementById(id).addEventListener('input', sync);
   });
   sync();
+})();
+(function () {
+  var bm = document.getElementById('bulk_mode');
+  var bw = document.getElementById('bulk_room_wrap');
+  var br = document.getElementById('bulk_room');
+  if (!bm || !bw || !br) return;
+  function syncBulk() {
+    var onCampus = bm.value === 'on_campus';
+    bw.style.display = onCampus ? '' : 'none';
+    br.required = onCampus;
+  }
+  bm.addEventListener('change', syncBulk);
+  syncBulk();
 })();
 </script>
 <?php require __DIR__ . '/../includes/footer.php'; ?>
