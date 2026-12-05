@@ -926,3 +926,56 @@ input[type=date], input[type=time] { min-width: 0; max-width: 100%; }
 .check-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; display: grid; gap: 8px; margin-bottom: 12px; background: #fff; }
 .check-item { display: flex; gap: 10px; align-items: center; font-weight: 500; margin: 0; cursor: pointer; }
 .check-item input[type="checkbox"] { width: auto; margin: 0; }
+
+/* Login page contrast and card polish (matching home page theme) */
+.auth-hero .brand span {
+  background: none;
+  -webkit-text-fill-color: initial;
+  color: #FFFFFF;
+}
+.auth-hero .logo {
+  outline: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-sm);
+}
+.auth-hero .diff {
+  background: #FFFFFF;
+}
+.auth-hero .diff .diff-tag {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin: 0 0 10px;
+}
+.auth-hero .diff .diff-title {
+  color: var(--ink);
+  font-size: 1.12rem;
+  margin: 0 0 2px;
+}
+.auth-hero .diff .diff-sub {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 0 0 14px;
+}
+.auth-hero .diff .diff-meta {
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin: 12px 0 0;
+}
+.auth-main {
+  background: radial-gradient(circle at 85% 15%, rgba(15, 118, 110, 0.08) 0%, transparent 45%),
+              var(--bg);
+}
+.auth-box {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 36px;
+  box-shadow: var(--shadow-md);
+}
+.auth-box .hint {
+  margin-top: 8px;
+  margin-bottom: 18px;
+  line-height: 1.45;
+}
+@media (max-width: 520px) {
+  .auth-box { padding: 24px 20px; }
+}
