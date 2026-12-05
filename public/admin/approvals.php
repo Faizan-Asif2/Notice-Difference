@@ -21,9 +21,22 @@ function describeSlot($date, $start, $end, $room, $mode) {
     return fmtDate($date) . ', ' . fmtTime($start) . ' to ' . fmtTime($end) . ', ' . placeText($room, $mode);
 }
 
+function validateRequestForApproval(PDO $db, array $r, DateTime $nowDt, DateTimeZone $utc) {
+    if (new DateTime($r['original_start_at'], $utc) <= $nowDt) {
+        return 'Lecture on ' . fmtDate($r['original_date']) . ' has already started, so it cannot be approved.';
+    }
+    if ($slot = proposedSlot($r)) {
+        $conf = slotConflicts($db, (int)$r['section_id'], $slot[0], $slot[1], $slot[2], (int)$r['lecture_id']);
+        if ($conf) {
+            return 'The section is not free at the proposed time: ' . implode('; ', conflictLines($conf)) . '.';
+        }
+    }
+    return '';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrfCheck();
-    $reqId    = (int)($_POST['request_id'] ?? 0);
+    $action   = $_POST['action'] ?? 'single';
     $decision = $_POST['decision'] ?? '';
     $note     = trim($_POST['review_note'] ?? '');
 
@@ -36,6 +49,151 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (strlen($note) > 1000) {
         $errors[] = 'The note is too long (1000 characters at most).';
     }
+
+    if ($action === 'bulk') {
+        $reqIds = array_values(array_unique(array_filter(
+            array_map('intval', (array)($_POST['request_ids'] ?? [])),
+            function ($id) { return $id > 0; }
+        )));
+        if (!$reqIds) {
+            $errors[] = 'No requests selected for bulk review.';
+        }
+
+        if (!$errors) {
+            try {
+                $db->beginTransaction();
+                $marks = implode(',', array_fill(0, count($reqIds), '?'));
+                $st = $db->prepare(
+                    "SELECT cr.id, cr.lecture_id, cr.requested_by, cr.change_type, cr.proposed_date, cr.proposed_start,
+                            cr.proposed_end, cr.proposed_room, cr.proposed_mode, cr.reason, cr.submitted_at,
+                            cr.deadline_at, cr.is_late, cr.status,
+                            l.course_id, l.section_id, l.original_date, l.original_start, l.original_end,
+                            l.original_room, l.original_mode, l.original_start_at,
+                            c.code, c.name AS course_name, s.name AS section, u.full_name AS instructor
+                     FROM change_requests cr
+                     JOIN lectures l ON l.id = cr.lecture_id
+                     JOIN courses c ON c.id = l.course_id
+                     JOIN sections s ON s.id = l.section_id
+                     JOIN users u ON u.id = cr.requested_by
+                     WHERE cr.id IN ($marks)
+                     ORDER BY l.original_start_at
+                     FOR UPDATE"
+                );
+                $st->execute($reqIds);
+                $rows = $st->fetchAll();
+
+                $problem = '';
+                if (count($rows) !== count($reqIds)) {
+                    $problem = 'One or more requests were not found.';
+                } else {
+                    $nowDt = new DateTime('now', $utc);
+                    $first = $rows[0];
+                    foreach ($rows as $row) {
+                        if ($row['status'] !== 'pending') {
+                            $problem = 'One or more requests have already been reviewed.';
+                            break;
+                        }
+                        if ((int)$row['course_id'] !== (int)$first['course_id']
+                            || (int)$row['section_id'] !== (int)$first['section_id']
+                            || $row['change_type'] !== 'mode_change') {
+                            $problem = 'Bulk review only applies to mode-change requests of the same course and section.';
+                            break;
+                        }
+                        if ($decision === 'approve') {
+                            $problem = validateRequestForApproval($db, $row, $nowDt, $utc);
+                            if ($problem !== '') break;
+                        }
+                    }
+                }
+
+                if ($problem !== '') {
+                    $db->rollBack();
+                    $errors[] = $problem;
+                } else {
+                    $now       = gmdate('Y-m-d H:i:s');
+                    $first     = $rows[0];
+                    $last      = $rows[count($rows) - 1];
+                    $count     = count($rows);
+                    $firstReq  = (int)$first['id'];
+                    $dateRange = fmtDate($first['original_date'])
+                               . ($first['original_date'] !== $last['original_date'] ? ' to ' . fmtDate($last['original_date']) : '');
+
+                    if ($decision === 'reject') {
+                        $upd  = $db->prepare("UPDATE change_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?");
+                        $hist = $db->prepare("INSERT INTO change_history (lecture_id, change_request_id, action, performed_by, details) VALUES (?, ?, 'rejected', ?, ?)");
+                        foreach ($rows as $row) {
+                            $rid = (int)$row['id'];
+                            $upd->execute([$adminId, $now, $note, $rid]);
+                            $hist->execute([(int)$row['lecture_id'], $rid, $adminId, 'Mode change rejected (batch). Reason: ' . $note]);
+                        }
+                        $db->prepare('INSERT INTO notifications (user_id, change_request_id, message) VALUES (?, ?, ?)')
+                           ->execute([
+                               (int)$first['requested_by'],
+                               $firstReq,
+                               'Your mode change requests for ' . $count . ' lecture(s) of ' . $first['code']
+                               . ' (' . $dateRange . ') were rejected. Reason: ' . $note,
+                           ]);
+                        $db->commit();
+                        setFlash($count . ' requests rejected. The instructor was notified. Students were not.');
+                    } else {
+                        $upd  = $db->prepare("UPDATE change_requests SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?");
+                        $hist = $db->prepare('INSERT INTO change_history (lecture_id, change_request_id, action, performed_by, details) VALUES (?, ?, ?, ?, ?)');
+
+                        $ids = $db->prepare('SELECT student_id FROM enrollments WHERE course_id = ? AND section_id = ?');
+                        $ids->execute([(int)$first['course_id'], (int)$first['section_id']]);
+                        $students = $ids->fetchAll(PDO::FETCH_COLUMN);
+
+                        foreach ($rows as $row) {
+                            $rid    = (int)$row['id'];
+                            $isLate = (int)$row['is_late'] === 1;
+                            $upd->execute([$adminId, $now, $note !== '' ? $note : null, $rid]);
+                            $hist->execute([
+                                (int)$row['lecture_id'], $rid, 'approved', $adminId,
+                                'Mode change approved (batch). ' . ($isLate ? 'Late notice.' : 'Met the 24-hour rule.')
+                                . ($note !== '' ? ' Note: ' . $note : ''),
+                            ]);
+                            $hist->execute([
+                                (int)$row['lecture_id'], $rid, 'notified', $adminId,
+                                count($students) . ' student(s) notified in the app',
+                            ]);
+                        }
+
+                        $targetPlace = placeText($first['proposed_room'] ?: $first['original_room'], $first['proposed_mode'] ?: $first['original_mode']);
+                        $hours       = (int)floor(noticeHours($first['submitted_at'], $first['original_start_at']));
+                        $anyLate     = false;
+                        foreach ($rows as $row) {
+                            if ((int)$row['is_late'] === 1) { $anyLate = true; break; }
+                        }
+                        $notice = $anyLate ? 'Late notice (under 24 hours).' : 'Notice given ' . $hours . ' hours ahead.';
+                        $stuMsg = $first['code'] . ' ' . $first['course_name'] . ' (' . $first['instructor'] . '): Mode change for '
+                                . $count . ' lecture(s) (' . $dateRange . '). Now: ' . $targetPlace
+                                . '. Reason: ' . $first['reason'] . '. Status: Approved. ' . $notice;
+
+                        $insNotif = $db->prepare('INSERT INTO notifications (user_id, change_request_id, message) VALUES (?, ?, ?)');
+                        foreach ($students as $sid) {
+                            $insNotif->execute([(int)$sid, $firstReq, $stuMsg]);
+                        }
+                        $insNotif->execute([
+                            (int)$first['requested_by'],
+                            $firstReq,
+                            'Your mode change requests for ' . $count . ' lecture(s) of ' . $first['code']
+                            . ' (' . $dateRange . ') were approved. ' . count($students) . ' student(s) were notified.'
+                            . ($note !== '' ? ' Note: ' . $note : ''),
+                        ]);
+                        $db->commit();
+                        setFlash($count . ' requests approved. ' . count($students) . ' student(s) and the instructor notified.');
+                    }
+                    header('Location: ' . $_SERVER['SCRIPT_NAME']);
+                    exit;
+                }
+            } catch (PDOException $ex) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log($ex->getMessage());
+                $errors[] = 'Something went wrong. Please try again.';
+            }
+        }
+    } else {
+    $reqId = (int)($_POST['request_id'] ?? 0);
 
     if (!$errors) {
         try {
@@ -72,14 +230,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 // The rules are enforced here on the server, not only by the buttons.
                 if ($decision === 'approve') {
-                    if (new DateTime($r['original_start_at'], $utc) <= $nowDt) {
-                        $problem = 'This lecture has already started, so the request cannot be approved. Reject it.';
-                    } elseif ($slot = proposedSlot($r)) {
-                        $conf = slotConflicts($db, (int)$r['section_id'], $slot[0], $slot[1], $slot[2], (int)$r['lecture_id']);
-                        if ($conf) {
-                            $problem = 'The section is not free at the proposed time: ' . implode('; ', conflictLines($conf)) . '.';
-                        }
-                    }
+                    $problem = validateRequestForApproval($db, $r, $nowDt, $utc);
                 }
 
                 if ($problem !== '') {
@@ -169,10 +320,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Something went wrong. Please try again.';
         }
     }
+    }
 }
 
 $pending = $db->query(
-    "SELECT cr.id, cr.change_type, cr.proposed_date, cr.proposed_start, cr.proposed_end, cr.proposed_room,
+    "SELECT cr.id, cr.requested_by, cr.change_type, cr.proposed_date, cr.proposed_start, cr.proposed_end, cr.proposed_room,
             cr.proposed_mode, cr.reason, cr.submitted_at, cr.deadline_at, cr.is_late, cr.late_justification,
             l.id AS lecture_id, l.course_id, l.section_id, l.original_date, l.original_start, l.original_end,
             l.original_room, l.original_mode, l.original_start_at,
@@ -184,8 +336,23 @@ $pending = $db->query(
      JOIN sections s ON s.id = l.section_id
      JOIN users u ON u.id = cr.requested_by
      WHERE cr.status = 'pending'
-     ORDER BY cr.is_late DESC, cr.submitted_at"
+     ORDER BY cr.is_late DESC, l.original_start_at, cr.submitted_at"
 )->fetchAll();
+
+// Group pending mode_change requests of the same course, section, instructor, target mode/room, and reason
+// so the admin can approve or reject a whole-semester request in one step.
+$modeBatches = [];
+foreach ($pending as $p) {
+    if ($p['change_type'] !== 'mode_change') continue;
+    $bKey = implode('|', [
+        (int)$p['course_id'], (int)$p['section_id'], (int)$p['requested_by'],
+        $p['proposed_mode'] ?? '', $p['proposed_room'] ?? '', $p['reason'],
+    ]);
+    $modeBatches[$bKey][] = $p;
+}
+$modeBatches = array_values(array_filter($modeBatches, function ($grp) {
+    return count($grp) >= 2;
+}));
 
 $reviewed = $db->query(
     "SELECT cr.change_type, cr.status, cr.is_late, cr.reviewed_at, c.code, l.original_date, rv.full_name AS reviewer
@@ -214,6 +381,78 @@ require __DIR__ . '/../includes/header.php';
   <div class="error mt" role="alert"><ul>
     <?php foreach ($errors as $err): ?><li><?= e($err) ?></li><?php endforeach; ?>
   </ul></div>
+<?php endif; ?>
+
+<?php if ($modeBatches): ?>
+<section class="card mt">
+  <h2>Whole-semester mode change requests</h2>
+  <p class="hint">Approve or reject all pending lectures of a semester-wide mode change in one step.</p>
+  <?php foreach ($modeBatches as $bIdx => $grp):
+    $first = $grp[0];
+    $last  = $grp[count($grp) - 1];
+    $batchStarted = false;
+    foreach ($grp as $item) {
+        if (new DateTime($item['original_start_at'], $utc) <= $nowUtc) {
+            $batchStarted = true;
+            break;
+        }
+    }
+    $targetPlace = placeText($first['proposed_room'] ?: $first['original_room'], $first['proposed_mode'] ?: $first['original_mode']);
+    $origPlace   = placeText($first['original_room'], $first['original_mode']);
+    $batchIds    = array_map(function ($x) { return (int)$x['id']; }, $grp);
+    $batchFocus  = $focusReq > 0 && in_array($focusReq, $batchIds, true);
+  ?>
+    <article class="notice<?= $batchFocus ? ' focus' : '' ?>">
+      <div class="notice-head">
+        <div>
+          <h3><span class="code"><?= e($first['code']) ?></span><?= e($first['name']) ?> (section <?= e($first['section']) ?>)</h3>
+          <p class="meta">Requested by <?= e($first['instructor']) ?> &middot; <?= count($grp) ?> lecture(s) (<?= e(fmtDate($first['original_date'])) ?> to <?= e(fmtDate($last['original_date'])) ?>) &middot; <?= (int)$first['students'] ?> enrolled student(s).</p>
+        </div>
+        <div class="badges">
+          <span class="badge warn"><?= count($grp) ?> Pending</span>
+          <span class="badge neutral">Mode change</span>
+        </div>
+      </div>
+      <div class="diff-row del"><span class="sign">&minus;</span><span class="text"><?= e($origPlace) ?></span></div>
+      <div class="diff-row add"><span class="sign">+</span><span><?= e($targetPlace) ?> (all <?= count($grp) ?> lectures)</span></div>
+      <p class="reason"><strong>Reason:</strong> <?= e($first['reason']) ?></p>
+      <details class="mt">
+        <summary>Show all <?= count($grp) ?> lectures</summary>
+        <ul>
+          <?php foreach ($grp as $item): ?>
+            <li><?= e(fmtDate($item['original_date']) . ', ' . fmtTime($item['original_start']) . ' to ' . fmtTime($item['original_end'])) ?></li>
+          <?php endforeach; ?>
+        </ul>
+      </details>
+
+      <div class="review">
+        <form method="post" data-confirm="Approve all <?= count($grp) ?> mode-change requests for <?= e($first['code']) ?>? Enrolled students will be notified immediately.">
+          <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
+          <input type="hidden" name="action" value="bulk">
+          <input type="hidden" name="decision" value="approve">
+          <?php foreach ($grp as $item): ?>
+            <input type="hidden" name="request_ids[]" value="<?= (int)$item['id'] ?>">
+          <?php endforeach; ?>
+          <label for="bap<?= $bIdx ?>">Note (optional)</label>
+          <textarea id="bap<?= $bIdx ?>" name="review_note"></textarea>
+          <button type="submit" class="btn btn-sm"<?= $batchStarted ? ' disabled' : '' ?>>Approve all <?= count($grp) ?></button>
+          <?php if ($batchStarted): ?><p class="hint">One or more lectures in this batch have already started.</p><?php endif; ?>
+        </form>
+        <form method="post" data-confirm="Reject all <?= count($grp) ?> requests? Students will not be notified.">
+          <input type="hidden" name="csrf" value="<?= e(csrfToken()) ?>">
+          <input type="hidden" name="action" value="bulk">
+          <input type="hidden" name="decision" value="reject">
+          <?php foreach ($grp as $item): ?>
+            <input type="hidden" name="request_ids[]" value="<?= (int)$item['id'] ?>">
+          <?php endforeach; ?>
+          <label for="brj<?= $bIdx ?>">Reason for rejecting all</label>
+          <textarea id="brj<?= $bIdx ?>" name="review_note" required></textarea>
+          <button type="submit" class="btn btn-sm btn-danger">Reject all <?= count($grp) ?></button>
+        </form>
+      </div>
+    </article>
+  <?php endforeach; ?>
+</section>
 <?php endif; ?>
 
 <section class="card mt">
