@@ -69,6 +69,7 @@ section[id] {
 .brand span {
   background: linear-gradient(135deg, #0F766E 0%, #042F2E 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
