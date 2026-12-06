@@ -259,13 +259,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   . 'Choose Cancellation, or send a request at least 24 hours before the lecture (and before the new time).';
     }
 
-    // The section must be free at the proposed time.
+    // Both the section and the instructor must be free at the proposed time.
     if ($lec && $prop['start'] !== null) {
         $cDate = $prop['date'] ?: $lec['original_date'];
         $conf  = slotConflicts($db, (int)$lec['section_id'], $cDate, $prop['start'], $prop['end'], $lectureId);
         if ($conf) {
             $errors[] = 'The section already has a lecture at that time: ' . implode('; ', conflictLines($conf))
                       . '. Choose a time when the section is free.';
+        }
+        $iConf = instructorConflicts($db, $uid, $cDate, $prop['start'], $prop['end'], $lectureId);
+        if ($iConf) {
+            $errors[] = 'You already have a lecture at that time: ' . implode('; ', conflictLines($iConf))
+                      . '. Choose another time.';
         }
     }
 

@@ -106,8 +106,8 @@ function placeText($room, $mode) {
 
 // Where each lecture really is: its original slot, or the slot an APPROVED reschedule or time change
 // moved it to. Cancelled lectures are left out. Dates are Y-m-d and times are H:i.
-function effectiveSlots(PDO $db, $from, $to, $sectionId = null) {
-    $sql = "SELECT l.id AS lecture_id, l.section_id, l.original_date, l.original_start, l.original_end,
+function effectiveSlots(PDO $db, $from, $to, $sectionId = null, $instructorId = null) {
+    $sql = "SELECT l.id AS lecture_id, l.section_id, l.instructor_id, l.original_date, l.original_start, l.original_end,
                    l.original_room, l.original_mode,
                    c.code, c.name, u.full_name AS instructor, s.name AS section,
                    cr.change_type, cr.proposed_date, cr.proposed_start, cr.proposed_end,
@@ -132,6 +132,10 @@ function effectiveSlots(PDO $db, $from, $to, $sectionId = null) {
         $sql .= ' AND l.section_id = ?';
         $params[] = (int)$sectionId;
     }
+    if ($instructorId !== null) {
+        $sql .= ' AND l.instructor_id = ?';
+        $params[] = (int)$instructorId;
+    }
     $st = $db->prepare($sql);
     $st->execute($params);
     $out = [];
@@ -144,7 +148,8 @@ function effectiveSlots(PDO $db, $from, $to, $sectionId = null) {
             continue;
         }
         $out[] = [
-            'lecture_id' => (int)$r['lecture_id'], 'section_id' => (int)$r['section_id'], 'section' => $r['section'],
+            'lecture_id' => (int)$r['lecture_id'], 'section_id' => (int)$r['section_id'],
+            'instructor_id' => (int)$r['instructor_id'], 'section' => $r['section'],
             'code' => $r['code'], 'name' => $r['name'], 'instructor' => $r['instructor'],
             'date' => $date, 'start' => substr($start, 0, 5), 'end' => substr($end, 0, 5),
             'room' => $r['eff_room'],
@@ -155,12 +160,11 @@ function effectiveSlots(PDO $db, $from, $to, $sectionId = null) {
     return $out;
 }
 
-// Lectures of the same section that overlap the given slot (the lecture being changed is skipped).
-function slotConflicts(PDO $db, $sectionId, $date, $start, $end, $excludeLectureId = 0) {
+function overlappingSlots(array $slots, $start, $end, $excludeLectureId = 0) {
     $start = substr($start, 0, 5);
     $end   = substr($end, 0, 5);
     $out = [];
-    foreach (effectiveSlots($db, $date, $date, (int)$sectionId) as $s) {
+    foreach ($slots as $s) {
         if ($s['lecture_id'] === (int)$excludeLectureId) {
             continue;
         }
@@ -171,11 +175,21 @@ function slotConflicts(PDO $db, $sectionId, $date, $start, $end, $excludeLecture
     return $out;
 }
 
+// Lectures of the same section that overlap the given slot (the lecture being changed is skipped).
+function slotConflicts(PDO $db, $sectionId, $date, $start, $end, $excludeLectureId = 0) {
+    return overlappingSlots(effectiveSlots($db, $date, $date, (int)$sectionId), $start, $end, $excludeLectureId);
+}
+
+// Lectures of the same instructor (any section) that overlap the given slot.
+function instructorConflicts(PDO $db, $instructorId, $date, $start, $end, $excludeLectureId = 0) {
+    return overlappingSlots(effectiveSlots($db, $date, $date, null, (int)$instructorId), $start, $end, $excludeLectureId);
+}
+
 function conflictLines(array $conflicts) {
     $out = [];
     foreach ($conflicts as $c) {
         $out[] = $c['code'] . ' ' . $c['name'] . ' (' . fmtTime($c['start']) . ' to ' . fmtTime($c['end'])
-               . ', ' . fmtDate($c['date']) . ', ' . $c['instructor'] . ')';
+               . ', ' . fmtDate($c['date']) . ', section ' . $c['section'] . ', ' . $c['instructor'] . ')';
     }
     return $out;
 }

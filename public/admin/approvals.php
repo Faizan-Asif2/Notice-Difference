@@ -30,6 +30,10 @@ function validateRequestForApproval(PDO $db, array $r, DateTime $nowDt, DateTime
         if ($conf) {
             return 'The section is not free at the proposed time: ' . implode('; ', conflictLines($conf)) . '.';
         }
+        $iConf = instructorConflicts($db, (int)$r['instructor_id'], $slot[0], $slot[1], $slot[2], (int)$r['lecture_id']);
+        if ($iConf) {
+            return 'The instructor is not free at the proposed time: ' . implode('; ', conflictLines($iConf)) . '.';
+        }
     }
     return '';
 }
@@ -67,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     "SELECT cr.id, cr.lecture_id, cr.requested_by, cr.change_type, cr.proposed_date, cr.proposed_start,
                             cr.proposed_end, cr.proposed_room, cr.proposed_mode, cr.reason, cr.submitted_at,
                             cr.deadline_at, cr.is_late, cr.status,
-                            l.course_id, l.section_id, l.original_date, l.original_start, l.original_end,
+                            l.course_id, l.section_id, l.instructor_id, l.original_date, l.original_start, l.original_end,
                             l.original_room, l.original_mode, l.original_start_at,
                             c.code, c.name AS course_name, s.name AS section, u.full_name AS instructor
                      FROM change_requests cr
@@ -204,7 +208,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'SELECT cr.id, cr.lecture_id, cr.requested_by, cr.change_type, cr.proposed_date, cr.proposed_start,
                         cr.proposed_end, cr.proposed_room, cr.proposed_mode, cr.reason, cr.submitted_at,
                         cr.deadline_at, cr.is_late, cr.status,
-                        l.course_id, l.section_id, l.original_date, l.original_start, l.original_end,
+                        l.course_id, l.section_id, l.instructor_id, l.original_date, l.original_start, l.original_end,
                         l.original_room, l.original_mode, l.original_start_at,
                         c.code, c.name AS course_name, u.full_name AS instructor
                  FROM change_requests cr
@@ -326,7 +330,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $pending = $db->query(
     "SELECT cr.id, cr.requested_by, cr.change_type, cr.proposed_date, cr.proposed_start, cr.proposed_end, cr.proposed_room,
             cr.proposed_mode, cr.reason, cr.submitted_at, cr.deadline_at, cr.is_late, cr.late_justification,
-            l.id AS lecture_id, l.course_id, l.section_id, l.original_date, l.original_start, l.original_end,
+            l.id AS lecture_id, l.course_id, l.section_id, l.instructor_id, l.original_date, l.original_start, l.original_end,
             l.original_room, l.original_mode, l.original_start_at,
             c.code, c.name, s.name AS section, u.full_name AS instructor,
             (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = l.course_id AND e.section_id = l.section_id) AS students
@@ -467,6 +471,7 @@ require __DIR__ . '/../includes/header.php';
     $started   = new DateTime($p['original_start_at'], $utc) <= $nowUtc;
     $slot      = proposedSlot($p);
     $conf      = $slot ? slotConflicts($db, (int)$p['section_id'], $slot[0], $slot[1], $slot[2], (int)$p['lecture_id']) : [];
+    $iConf     = $slot ? instructorConflicts($db, (int)$p['instructor_id'], $slot[0], $slot[1], $slot[2], (int)$p['lecture_id']) : [];
     $bus       = busImpact($db, (int)$p['course_id'], (int)$p['section_id'], $slot ? $slot[1] : null, $slot ? $slot[2] : null);
 
     $blocked = '';
@@ -474,6 +479,8 @@ require __DIR__ . '/../includes/header.php';
         $blocked = 'The lecture has already started.';
     } elseif ($conf) {
         $blocked = 'The section already has a lecture at the proposed time.';
+    } elseif ($iConf) {
+        $blocked = 'The instructor already has another lecture at the proposed time.';
     }
 
     $original = describeSlot($p['original_date'], $p['original_start'], $p['original_end'], $p['original_room'], $p['original_mode']);
@@ -519,6 +526,13 @@ require __DIR__ . '/../includes/header.php';
           </div>
         <?php else: ?>
           <div class="success">Section check: section <?= e($p['section']) ?> is free at the proposed time.</div>
+        <?php endif; ?>
+        <?php if ($iConf): ?>
+          <div class="error">Instructor check: <?= e($p['instructor']) ?> is NOT free at the proposed time. Already scheduled:
+            <ul><?php foreach (conflictLines($iConf) as $line): ?><li><?= e($line) ?></li><?php endforeach; ?></ul>
+          </div>
+        <?php else: ?>
+          <div class="success">Instructor check: <?= e($p['instructor']) ?> is free at the proposed time.</div>
         <?php endif; ?>
         <p class="meta"><a href="<?= BASE_URL ?>/admin/sections.php?section=<?= (int)$p['section_id'] ?>&amp;d=<?= e($viewDate) ?>">View this section's schedule for that week</a></p>
       <?php endif; ?>

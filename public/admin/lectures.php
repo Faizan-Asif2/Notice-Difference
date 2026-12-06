@@ -98,6 +98,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach (slotConflicts($db, $sectionId, $date, $start, $end) as $c) {
                     $errors[] = 'This section already has ' . $c['code'] . ' from ' . fmtTime($c['start']) . ' to ' . fmtTime($c['end']) . ' on ' . fmtDate($c['date']) . '.';
                 }
+                foreach (instructorConflicts($db, (int)$info['instructor_id'], $date, $start, $end) as $c) {
+                    $errors[] = 'This instructor already has ' . $c['code'] . ' (section ' . $c['section'] . ') from '
+                              . fmtTime($c['start']) . ' to ' . fmtTime($c['end']) . ' on ' . fmtDate($c['date']) . '.';
+                }
             }
         }
 
@@ -217,7 +221,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $startUtc = new DateTime(localToUtc($dStr, $batch['start_time']), $utc);
                     $isLate   = $startUtc < $limit24;
                     if ($isLate) $anyLate = true;
-                    $conf = slotConflicts($db, $batch['section_id'], $dStr, $batch['start_time'], $batch['end_time']);
+                    $secConf  = slotConflicts($db, $batch['section_id'], $dStr, $batch['start_time'], $batch['end_time']);
+                    $instConf = instructorConflicts($db, (int)$info['instructor_id'], $dStr, $batch['start_time'], $batch['end_time']);
+                    $confById = [];
+                    foreach (array_merge($secConf, $instConf) as $c) {
+                        $confById[$c['lecture_id']] = $c;
+                    }
+                    $conf = array_values($confById);
                     if ($conf) $conflictDates[] = fmtDate($dStr);
                     $rows[] = [
                         'date'      => $dStr,
