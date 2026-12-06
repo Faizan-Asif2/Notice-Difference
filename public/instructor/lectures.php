@@ -31,10 +31,10 @@ $st = $db->prepare(
      JOIN courses c ON c.id = l.course_id
      JOIN sections s ON s.id = l.section_id
      WHERE l.instructor_id = ?
-     ORDER BY l.original_date DESC, l.original_start DESC
+     ORDER BY (l.original_start_at <= ?) ASC, l.original_start_at ASC
      LIMIT 60"
 );
-$st->execute([$uid]);
+$st->execute([$uid, gmdate('Y-m-d H:i:s')]);
 $lectures = $st->fetchAll();
 
 $statusClass = ['scheduled' => 'ok', 'cancelled' => 'bad', 'rescheduled' => 'warn', 'completed' => 'neutral'];
